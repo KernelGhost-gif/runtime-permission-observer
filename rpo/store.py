@@ -1,0 +1,173 @@
+"""Private local SQLite store with size/UTC-day rotation and retention."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import stat
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .model import Event
+
+
+def default_db_path():
+    root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")).expanduser()
+    return root / "rpo" / "events.sqlite3"
+
+
+class EventStore:
+    def __init__(self, path=None, *, max_db_mb=128, retention_days=30):
+        if max_db_mb < 1 or retention_days < 1:
+            raise ValueError("database size and retention must be positive")
+        self.path = Path(path).expanduser() if path else default_db_path()
+        self.max_bytes = int(max_db_mb) * 1024 * 1024
+        self.retention_days = int(retention_days)
+        parent = self.path.parent
+        parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if parent.is_symlink() or not parent.is_dir():
+            raise ValueError("database parent must be a real directory")
+        if self.path.is_symlink():
+            raise ValueError("refusing symlink database path")
+        if self.path.exists():
+            info = self.path.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+                raise PermissionError("database must be a regular file owned by current user")
+        self._opened_day = datetime.now(timezone.utc).date()
+        self.conn = self._connect()
+        self._schema()
+        self.prune_retention()
+        self.prune_archives()
+
+    def _connect(self):
+        if not self.path.exists():
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            os.close(fd)
+        conn = sqlite3.connect(self.path, timeout=20)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        os.chmod(self.path, 0o600)
+        return conn
+
+    def _schema(self):
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp_ns INTEGER NOT NULL,
+          pid INTEGER NOT NULL, ppid INTEGER NOT NULL, start_time_ticks INTEGER NOT NULL,
+          uid INTEGER NOT NULL, gid INTEGER NOT NULL, executable TEXT NOT NULL,
+          executable_sha256 TEXT NOT NULL, pid_namespace TEXT NOT NULL,
+          operation TEXT NOT NULL, resource TEXT NOT NULL, result TEXT NOT NULL,
+          collector TEXT NOT NULL, confidence TEXT NOT NULL, details_json TEXT NOT NULL)""")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS events_pid_time ON events(pid,timestamp_ns)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS events_operation_time ON events(operation,timestamp_ns)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS events_hash_time ON events(executable_sha256,timestamp_ns)")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS events_time ON events(timestamp_ns)")
+        self.conn.commit()
+
+    def _rotate_if_needed(self):
+        wal = Path(str(self.path) + "-wal")
+        size = self.path.stat().st_size + (wal.stat().st_size if wal.exists() else 0)
+        today = datetime.now(timezone.utc).date()
+        if size < self.max_bytes and today == self._opened_day:
+            return
+        self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.conn.close()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        archive = self.path.with_name(f"events-{stamp}.sqlite3")
+        suffix = 1
+        while archive.exists():
+            archive = self.path.with_name(f"events-{stamp}-{suffix}.sqlite3")
+            suffix += 1
+        os.replace(self.path, archive)
+        for ext in ("-wal", "-shm"):
+            sidecar = Path(str(self.path) + ext)
+            if sidecar.exists():
+                try:
+                    os.replace(sidecar, Path(str(archive) + ext))
+                except OSError:
+                    pass
+        self._opened_day = today
+        self.conn = self._connect()
+        self._schema()
+        self.prune_archives()
+
+    def add_many(self, events):
+        rows = []
+        fields = ("timestamp_ns","pid","ppid","start_time_ticks","uid","gid","executable",
+                  "executable_sha256","pid_namespace","operation","resource","result","collector",
+                  "confidence","details_json")
+        for event in events:
+            if not isinstance(event, Event):
+                raise TypeError("event batches must contain Event objects")
+            record = event.to_record()
+            rows.append(tuple(record[k] for k in fields))
+        if not rows:
+            return 0
+        self._rotate_if_needed()
+        self.conn.executemany("""INSERT INTO events
+          (timestamp_ns,pid,ppid,start_time_ticks,uid,gid,executable,executable_sha256,
+           pid_namespace,operation,resource,result,collector,confidence,details_json)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
+        self.conn.commit()
+        self._rotate_if_needed()
+        return len(rows)
+
+    def query(self, *, pid=None, operation=None, since_ns=None, limit=1000):
+        if not 1 <= limit <= 1_000_000:
+            raise ValueError("limit must be between 1 and 1000000")
+        clauses, params = [], []
+        if pid is not None:
+            if pid < 0: raise ValueError("pid must be non-negative")
+            clauses.append("pid=?"); params.append(pid)
+        if operation:
+            if len(operation) > 128: raise ValueError("operation filter too long")
+            clauses.append("operation=?"); params.append(operation)
+        if since_ns is not None:
+            clauses.append("timestamp_ns>=?"); params.append(since_ns)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        rows = self.conn.execute(f"SELECT * FROM events{where} ORDER BY timestamp_ns DESC,id DESC LIMIT ?", (*params,limit))
+        return [Event(timestamp_ns=r["timestamp_ns"], pid=r["pid"], ppid=r["ppid"],
+            start_time_ticks=r["start_time_ticks"], uid=r["uid"], gid=r["gid"],
+            executable=r["executable"], executable_sha256=r["executable_sha256"],
+            pid_namespace=r["pid_namespace"], operation=r["operation"], resource=r["resource"],
+            result=r["result"], collector=r["collector"], confidence=r["confidence"],
+            details=json.loads(r["details_json"])) for r in rows]
+
+    def count(self):
+        return int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0])
+
+    def status(self):
+        mode = oct(stat.S_IMODE(self.path.stat().st_mode))
+        return {"database":str(self.path),"events":self.count(),"database_mode":mode,
+                "directory_mode":oct(stat.S_IMODE(self.path.parent.stat().st_mode)),
+                "rotation_max_bytes":self.max_bytes,"retention_days":self.retention_days}
+
+    def prune_retention(self):
+        cutoff = time.time_ns() - self.retention_days * 86400 * 1_000_000_000
+        cur = self.conn.execute("DELETE FROM events WHERE timestamp_ns < ?", (cutoff,))
+        self.conn.commit()
+        return cur.rowcount
+
+    def prune_archives(self):
+        cutoff = time.time() - self.retention_days * 86400
+        removed = 0
+        for archive in self.path.parent.glob("events-*.sqlite3"):
+            try:
+                if archive.stat().st_mtime < cutoff:
+                    archive.unlink(); removed += 1
+            except OSError:
+                pass
+        return removed
+
+    def close(self):
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()

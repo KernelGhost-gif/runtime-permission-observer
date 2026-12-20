@@ -1,0 +1,95 @@
+import json
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+
+from rpo.analysis import compare_manifest, summarize
+from rpo.model import Event, redact_resource
+from rpo.policy import generate_policy
+from rpo.procfs import ProcessObserver, decode_proc_address, parse_stat, parse_status
+from rpo.store import EventStore
+
+
+def stat_line(pid=120, ppid=1, ticks=900):
+    fields = ["S", str(ppid)] + ["0"] * 17 + [str(ticks)]
+    return f"{pid} (process ) with spaces) " + " ".join(fields)
+
+
+def fake_proc(root):
+    base = root / "120"
+    (base / "ns").mkdir(parents=True)
+    (base / "fd").mkdir()
+    (base / "stat").write_text(stat_line())
+    (base / "status").write_text("Uid:\t1000\t1000\nGid:\t1000\t1000\nCapEff:\t0\nNoNewPrivs:\t0\n")
+    exe = root / "demo"
+    exe.write_text("demo executable")
+    (base / "exe").symlink_to(exe)
+    (base / "ns" / "pid").symlink_to(root / "pidns")
+    (base / "ns" / "net").symlink_to(root / "netns")
+    return base
+
+
+class CoreTests(unittest.TestCase):
+    def test_event_model_and_redaction(self):
+        event = Event.now(pid=4, operation="process.start", details={"ok": True})
+        self.assertEqual(Event.from_mapping(event.to_dict()).pid, 4)
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=0, pid=1)
+        self.assertEqual(redact_resource("/home/alice/.ssh/id", home="/home/alice"), "~/[redacted]")
+
+    def test_proc_parsers_and_namespaces(self):
+        parsed = parse_stat(stat_line())
+        self.assertEqual((parsed["pid"], parsed["ppid"], parsed["start_time_ticks"]), (120, 1, 900))
+        status = parse_status("Uid:\t100\t101\nGid:\t200\t201\nCapEff:\t5\nNoNewPrivs:\t1\n")
+        self.assertEqual(status["euid"], 101)
+        self.assertEqual(status["cap_eff"], 5)
+        self.assertTrue(status["no_new_privs"])
+        self.assertEqual(decode_proc_address("0100007F", socket.AF_INET), "127.0.0.1")
+
+    def test_process_observer_lifecycle(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base = fake_proc(root)
+            observer = ProcessObserver(td)
+            events, processes = observer.poll()
+            self.assertEqual([e.operation for e in events], ["process.start"])
+            self.assertEqual(processes[0].pid, 120)
+            (base / "status").write_text("Uid:\t1000\t1001\nGid:\t1000\t1000\nCapEff:\t3\nNoNewPrivs:\t0\n")
+            events, _ = observer.poll()
+            self.assertIn("identity.change", [e.operation for e in events])
+            self.assertIn("capability.change", [e.operation for e in events])
+
+    def test_store_query_and_safe_mode(self):
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "events.sqlite3"
+            with EventStore(db) as store:
+                store.add_many([Event.now(pid=8, operation="process.start")])
+                self.assertEqual(store.count(), 1)
+                self.assertEqual(store.query(pid=8)[0].operation, "process.start")
+                self.assertEqual(store.status()["database_mode"], "0o600")
+                with self.assertRaises(ValueError):
+                    store.query(limit=0)
+
+    def test_analysis_and_review_policy(self):
+        events = [
+            Event.now(pid=8, executable="/usr/bin/demo", executable_sha256="digest",
+                      operation="network.connect", resource="203.0.113.8:443",
+                      collector="procfs-net", confidence="medium"),
+            Event.now(pid=8, executable="/usr/bin/demo", executable_sha256="digest",
+                      operation="syscall", collector="bcc-ebpf", confidence="high",
+                      details={"syscall":"openat"}),
+        ]
+        summary = summarize(events)
+        self.assertEqual(summary["event_count"], 2)
+        manifest = {"version":1, "application":{"sha256":"digest"},
+                    "declared_permissions":{"network":["127.0.0.1:*"],"syscalls":["read"],"capabilities":[]}}
+        report = compare_manifest(events, manifest)
+        self.assertGreater(report["finding_count"], 0)
+        policy = generate_policy(events, pid=8)
+        self.assertFalse(policy["observation"]["complete"])
+        self.assertEqual(policy["observation"]["enforcement"], "disabled")
+
+
+if __name__ == "__main__":
+    unittest.main()

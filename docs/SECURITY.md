@@ -1,0 +1,21 @@
+# Security notes
+
+## Privilege model
+
+- Procfs collection uses only the invoking user's access. `hidepid`, PID namespaces, ptrace restrictions, container boundaries and LSM policy can reduce visibility.
+- Optional BCC/eBPF collection requires compatible Python bindings, kernel tracepoints, verifier acceptance and permission to load BPF programs. Depending on kernel and distribution, this may require root or narrowly scoped capabilities such as `CAP_BPF` and `CAP_PERFMON`; older systems may use `CAP_SYS_ADMIN`. Do not grant capabilities without understanding the host policy.
+- RPO never invokes sudo, elevates privileges, changes ownership, installs services, attaches enforcement programs or applies generated policies.
+
+## Data handling
+
+Events may include executable paths, numeric IDs, IP addresses and process relationships. Home paths and ambiguous relative file paths are redacted by default. Process command lines, environment variables, file contents, DNS names and packet payloads are not collected. Exports are explicit user actions and are written owner-only.
+
+SQLite databases are created with owner-only permissions in a private state directory; symlink database paths are rejected. Protect backups and exports. Same-UID processes and root can still inspect or alter local telemetry.
+
+## Coverage limits
+
+Procfs polling can miss short-lived processes, credential transitions between scans, transient or failed connection attempts, and sockets hidden by namespace or access controls. It does not provide file-open auditing. The optional eBPF collector traces only a selected syscall set and is not a complete syscall, filesystem, network or capability audit. Capability snapshots from `/proc` show effective capability-set changes, not every capability check. Unsupported collectors are marked unavailable; missing events are never evidence of absence.
+
+## Generated policies
+
+Seccomp and Landlock outputs are review suggestions only. The seccomp suggestion uses `SCMP_ACT_ERRNO` as a default, which would deny unlisted syscalls. Workloads routinely use syscalls that were not observed in limited sessions. Do not deploy without representative workload coverage, full dependency review, testing, rollback access and administrator approval. RPO does not load or enforce these policies.
