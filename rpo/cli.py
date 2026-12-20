@@ -17,6 +17,7 @@ from .analysis import summarize, compare_manifest
 from .collector import Monitor
 from .model import redact_resource
 from .policy import generate_policy, manifest_template
+from .lineage import build_process_tree, render_process_tree
 from .procfs import list_processes, parse_status, snapshot_process
 from .store import EventStore, default_db_path
 
@@ -120,6 +121,9 @@ def build_parser():
     mon.add_argument("--retention-days", type=int, default=30); _add_db(mon)
     procs = sub.add_parser("processes"); procs.add_argument("--json", action="store_true"); procs.add_argument("--hash", action="store_true")
     procs.add_argument("--no-redact", action="store_true")
+    tree = sub.add_parser("tree", help="display a bounded process parent/child tree")
+    tree.add_argument("pid", nargs="?", type=int); tree.add_argument("--max-depth", type=int, default=64)
+    tree.add_argument("--json", action="store_true"); tree.add_argument("--no-redact", action="store_true")
     inspect = sub.add_parser("inspect"); inspect.add_argument("pid", type=int); inspect.add_argument("--json", action="store_true")
     inspect.add_argument("--no-redact", action="store_true"); _add_db(inspect)
     timeline = sub.add_parser("timeline"); timeline.add_argument("pid", type=int); timeline.add_argument("--limit", type=int, default=100)
@@ -147,6 +151,13 @@ def main(argv=None):
                 print(f"{'PID':>7} {'PPID':>7} {'UID':>6} {'EUID':>6} {'CAP_EFF':>18} EXECUTABLE")
                 for p in items:
                     print(f"{p['pid']:>7} {p['ppid']:>7} {p['uid']:>6} {p['euid']:>6} {p['cap_eff']:#018x} {p['executable']}")
+            return 0
+        if args.command == "tree":
+            processes = list_processes(hash_executables=False)
+            result = build_process_tree(processes, root_pid=args.pid, max_depth=args.max_depth, redact=not args.no_redact)
+            forest = [result] if args.pid is not None else result
+            if args.json: _json(forest)
+            else: print(render_process_tree(forest))
             return 0
         if args.command == "monitor":
             if args.duration is not None and args.duration <= 0: raise ValueError("duration must be positive")
