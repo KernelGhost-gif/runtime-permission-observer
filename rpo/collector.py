@@ -78,8 +78,8 @@ class Monitor:
             self._enrich(event)
             if self.redact:
                 from .model import redact_resource
-                resource_is_path = (event.operation.startswith("file.") or
-                                    event.operation in {"process.start", "process.exit", "process.exec"})
+                resource_is_path = (event.operation.startswith(("file.", "process.")) or
+                                    event.operation in {"identity.change", "capability.change"})
                 event.resource = redact_resource(event.resource, path_hint=resource_is_path)
                 event.executable = redact_resource(event.executable, path_hint=True)
             batch.append(event)

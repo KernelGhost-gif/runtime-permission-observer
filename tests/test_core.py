@@ -228,12 +228,20 @@ class CoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             store = CaptureStore()
             monitor = Monitor(store, use_ebpf=False, use_network=False)
-            event = Event.now(pid=2, operation="process.exec",
-                              executable=f"{home}/bin/demo", resource=f"{home}/bin/demo")
+            events = [
+                Event.now(pid=2, operation="process.exec",
+                          executable=f"{home}/bin/demo", resource=f"{home}/bin/demo"),
+                Event.now(pid=2, operation="identity.change",
+                          executable=f"{home}/bin/demo", resource=f"{home}/bin/demo"),
+                Event.now(pid=2, operation="capability.change",
+                          executable=f"{home}/bin/demo", resource=f"{home}/bin/demo"),
+            ]
             with patch.dict(os.environ, {"HOME": home}):
-                monitor._write_events([event])
-            self.assertEqual(store.events[0].resource, "~/[redacted]")
-            self.assertEqual(store.events[0].executable, "~/[redacted]")
+                monitor._write_events(events)
+            self.assertEqual(len(store.events), 3)
+            for stored in store.events:
+                self.assertEqual(stored.resource, "~/[redacted]")
+                self.assertEqual(stored.executable, "~/[redacted]")
 
     def test_private_writer_refuses_hardlinks(self):
         with tempfile.TemporaryDirectory() as td:
@@ -244,6 +252,31 @@ class CoreTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 _write_private(target, "replace")
             self.assertEqual(source.read_text(), "preserve")
+
+    def test_private_writer_atomically_replaces_owner_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "output.json"
+            target.write_text("old")
+            _write_private(target, "new")
+            self.assertEqual(target.read_text(), "new")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
+    def test_private_writer_refuses_symlink(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "source"
+            target = Path(td) / "link"
+            source.write_text("keep")
+            target.symlink_to(source)
+            with self.assertRaises(ValueError):
+                _write_private(target, "replace")
+            self.assertEqual(source.read_text(), "keep")
+
+    def test_private_writer_refuses_directory(self):
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "directory"
+            target.mkdir()
+            with self.assertRaises(PermissionError):
+                _write_private(target, "replace")
 
     def test_failed_file_open_is_not_reported_as_access(self):
         event = Event.now(pid=9, operation="file.open", resource="/etc/shadow",

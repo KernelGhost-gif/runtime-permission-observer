@@ -16,7 +16,11 @@ from .model import Event
 
 
 def default_db_path():
-    root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")).expanduser()
+    configured = os.environ.get("XDG_STATE_HOME")
+    root = Path(configured).expanduser() if configured else Path.home() / ".local" / "state"
+    # The XDG base directory must be absolute; ignore an invalid relative override.
+    if not root.is_absolute():
+        root = Path.home() / ".local" / "state"
     return root / "rpo" / "events.sqlite3"
 
 

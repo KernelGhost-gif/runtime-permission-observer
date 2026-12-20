@@ -4,9 +4,11 @@ import argparse
 import json
 import math
 import os
+import platform
 import sqlite3
 import stat
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,22 +52,36 @@ def _json(value):
 
 
 def _write_private(path, content):
+    """Atomically replace an owner-only output without following destination links."""
     target = Path(path).expanduser()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    fd = os.open(target, flags, 0o600)
-    try:
-        info = os.fstat(fd)
+    if target.is_symlink():
+        raise ValueError("refusing to write through a symlink")
+    if target.exists():
+        info = target.stat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
             raise PermissionError("output must be a regular, singly linked file owned by the current user")
-        os.ftruncate(fd, 0)
+    fd, temporary = tempfile.mkstemp(prefix=".rpo-", suffix=".tmp", dir=target.parent)
+    try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8", closefd=True) as stream:
             fd = -1
             stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
     finally:
         if fd >= 0:
             os.close(fd)
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 
 def _add_db(parser):
@@ -175,7 +191,9 @@ def main(argv=None):
                     "/sys/kernel/tracing/events/raw_syscalls/sys_enter/format",
                     "/sys/kernel/debug/tracing/events/raw_syscalls/sys_enter/format")),
                 "bcc_python": False,
-                "kernel_release": __import__("platform").release(),
+                "kernel_release": platform.release(),
+                "machine": platform.machine(),
+                "python_version": platform.python_version(),
                 "effective_uid": os.geteuid() if hasattr(os, "geteuid") else None,
             }
             try:
@@ -225,7 +243,10 @@ def main(argv=None):
                 if args.pid <= 0: raise ValueError("PID must be positive")
                 events = store.query(pid=args.pid, limit=100000)
                 info = snapshot_process(args.pid)
-                template = manifest_template(info.executable if info else (events[0].executable if events else ""),
+                executable = info.executable if info else (events[0].executable if events else "")
+                if executable:
+                    executable = redact_resource(executable, path_hint=True)
+                template = manifest_template(executable,
                     info.executable_sha256 if info else (events[0].executable_sha256 if events else ""))
                 _write_private(args.output,json.dumps(template,indent=2)+"\n")
                 print(f"Wrote permission manifest template to {args.output}")
