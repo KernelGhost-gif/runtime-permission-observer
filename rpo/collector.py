@@ -78,10 +78,15 @@ class Monitor:
             self._enrich(event)
             if self.redact:
                 from .model import redact_resource
-                resource_is_path = (event.operation.startswith(("file.", "process.")) or
+                resource_is_path = (event.operation.startswith(("file.", "process.", "mount.")) or
                                     event.operation in {"identity.change", "capability.change"})
-                event.resource = redact_resource(event.resource, path_hint=resource_is_path)
+                event.resource = redact_resource(
+                    event.resource, path_hint=resource_is_path and not event.resource.startswith("fd:"))
                 event.executable = redact_resource(event.executable, path_hint=True)
+                for key in ("secondary_path", "source_path", "target_path"):
+                    value = event.details.get(key)
+                    if isinstance(value, str) and value:
+                        event.details[key] = redact_resource(value, path_hint=True)
             batch.append(event)
         if batch:
             self.store.add_many(batch)

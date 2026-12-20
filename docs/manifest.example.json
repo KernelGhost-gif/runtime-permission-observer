@@ -13,6 +13,7 @@
     },
     "network": ["127.0.0.1:8443", "192.0.2.10:443"],
     "capabilities": [],
+    "mounts": ["/mnt/app-data"],
     "syscalls": ["read", "write", "openat", "connect"]
   },
   "notes": ["Replace example paths and destinations with an owner-reviewed policy."]

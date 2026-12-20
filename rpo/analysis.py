@@ -65,6 +65,10 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
     net_patterns = _patterns(declared.get("network", []))
     caps = set(_patterns(declared.get("capabilities", [])))
     syscalls = set(_patterns(declared.get("syscalls", [])))
+    mounts = _patterns(declared.get("mounts", []))
+    write_operations = {"file.unlink", "file.rmdir", "file.rename", "file.mkdir", "file.link",
+                        "file.symlink", "file.truncate", "file.mknod"}
+    metadata_operations = {"file.chmod", "file.chown", "file.xattr"}
     findings: list[dict[str, Any]] = []
     for event in selected:
         if event.operation == "network.connect" and net_patterns and not _matches(event.resource, net_patterns):
@@ -85,8 +89,24 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
                         patterns = write_patterns if writing else read_patterns
                         if patterns and not _matches(event.resource, patterns):
                             findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
-        elif event.operation in {"file.chmod", "file.chown"} and event.result in {"success", "observed"} and meta_patterns and not _matches(event.resource, meta_patterns):
-            findings.append(_finding("undeclared_file_metadata_change", event, event.resource))
+        elif event.operation in write_operations and event.result in {"success", "observed"} and write_patterns:
+            candidates = [event.resource]
+            secondary = event.details.get("secondary_path")
+            if isinstance(secondary, str) and secondary:
+                candidates.append(secondary)
+            for candidate in candidates:
+                if candidate and not _matches(candidate, write_patterns):
+                    findings.append(_finding("undeclared_file_write", event, candidate))
+        elif event.operation in metadata_operations and event.result in {"success", "observed"} and meta_patterns:
+            candidates = [event.resource]
+            secondary = event.details.get("secondary_path")
+            if isinstance(secondary, str) and secondary:
+                candidates.append(secondary)
+            for candidate in candidates:
+                if candidate and not _matches(candidate, meta_patterns):
+                    findings.append(_finding("undeclared_file_metadata_change", event, candidate))
+        elif event.operation == "mount.change" and event.result in {"success", "observed"} and mounts and not _matches(event.resource, mounts):
+            findings.append(_finding("undeclared_mount_target", event, event.resource))
         elif event.operation == "capability.change":
             try:
                 mask = int(str(event.details.get("gained_bits", "0x0")), 16)

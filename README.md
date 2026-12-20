@@ -25,6 +25,8 @@ rpo verify --json
 rpo backup ./rpo-backup.zip
 rpo doctor --json
 rpo processes
+rpo tree
+rpo tree <PID> --max-depth 32
 rpo inspect <PID>
 rpo monitor                         # BCC/eBPF is attempted; procfs fallback remains available
 rpo monitor --no-ebpf --duration 30
@@ -47,7 +49,7 @@ Monitoring may run unprivileged. It sees only processes and resources the invoki
 | Real/effective UID/GID and effective capability-set changes | `/proc` polling | Changes between snapshots. `CapEff` is a bitmask. This detects observed effective-set changes, not each capability check. |
 | PID and network namespace identity | `/proc` | Snapshot metadata. Unreadable/racing processes are skipped. |
 | Established TCP and connected UDP peers | `/proc/PID/net` + `/proc/PID/fd` | Best-effort socket inode correlation, medium confidence. Transient/failed connect attempts may be missed. |
-| `openat`, `openat2`, `execve`/`execveat`, `connect`, selected `chmod`/`fchmodat2`/`chown`, and `capset` attempts/results | BCC/eBPF raw syscall tracepoints | High confidence when loaded; selected syscall list, not a complete syscall/filesystem/network/capability audit. Failed syscall returns are retained. |
+| File opens, execution, connects, chmod/chown, unlink/rename/mkdir/link/symlink/truncate/mknod/xattr, mount/namespace operations, ptrace, BPF and module syscalls | BCC/eBPF raw syscall tracepoints | High confidence when loaded; selected syscall list, not a complete syscall/filesystem/network/capability audit. Failed syscall returns are retained. |
 | Individual capability authorization checks | Not currently collected | Only `/proc` effective capability snapshots and `capset` syscall attempts are observed. |
 | File contents, read/write byte counts, command lines, environment variables, DNS names, packet payloads | Not collected | Explicitly out of scope. |
 
@@ -63,7 +65,7 @@ Protect databases, backups and exports. Filesystem mode bits do not protect agai
 
 ## Permission intelligence and policy output
 
-`rpo report` groups events by executable hash when available and summarizes operations and network destinations. A user-maintained manifest can declare file read/write/metadata patterns, network destination patterns, capabilities and syscalls. `rpo report --manifest FILE` reports observed deviations. The comparison is bounded by the observation window and collector coverage; missing events do not prove that an application never performs an operation.
+`rpo report` groups events by executable hash when available and summarizes operations and network destinations. A user-maintained manifest can declare file read/write/metadata patterns, network destination patterns, mount targets, capabilities and syscalls. Successful filesystem mutation events are checked against write patterns, including both captured paths for rename and link operations. `rpo report --manifest FILE` reports observed deviations. The comparison is bounded by the observation window and collector coverage; missing events do not prove that an application never performs an operation.
 
 `rpo policy generate PID` writes or prints:
 
@@ -84,6 +86,7 @@ rpo monitor [--interval SEC] [--network-interval SEC] [--duration SEC]
             [--no-network] [--no-ebpf] [--no-redact] [--db PATH]
             [--max-db-mb N] [--retention-days N]
 rpo processes [--json] [--hash] [--no-redact]
+rpo tree [PID] [--max-depth N] [--json] [--no-redact]
 rpo inspect PID [--json] [--no-redact] [--db PATH]
 rpo timeline PID [--limit N] [--json] [--db PATH]
 rpo report [--since DURATION] [--manifest PATH] [--limit N] [--json] [--db PATH]
