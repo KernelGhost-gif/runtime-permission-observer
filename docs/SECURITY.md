@@ -16,6 +16,10 @@ SQLite databases are created with owner-only file permissions; symlink database 
 
 Procfs polling can miss short-lived processes, credential transitions between scans, transient or failed connection attempts, and sockets hidden by namespace or access controls. Process-state transitions are sampled. When a PID directory exists but its metadata is unreadable, RPO retains the last known identity rather than inferring an exit. It does not provide file-open auditing. The optional eBPF collector traces a selected syscall set covering file access and mutation, selected mount and namespace operations, ptrace, BPF and kernel-module calls where the target architecture headers expose them. It is not a complete syscall, filesystem, network or capability audit. Path capture is bounded to two 256-byte fields; strings may be truncated, and file-descriptor-only operations cannot be resolved to paths. Capability snapshots from `/proc` show effective capability-set changes, not every capability check. Unsupported collectors are marked unavailable; missing events are never evidence of absence.
 
+## Security signals
+
+Report signals label observed high-impact operations for review; they are not a threat verdict. A legitimate workload may use BPF, ptrace, namespace, mount or module interfaces. Failed syscall attempts are retained as events but are not presented as successful-operation signals. Severity should be interpreted with collector confidence, process identity, workload expectations and the observation window.
+
 ## Generated policies
 
 Seccomp and Landlock outputs are review suggestions only. The seccomp suggestion uses `SCMP_ACT_ERRNO` as a default, which would deny unlisted syscalls. Workloads routinely use syscalls that were not observed in limited sessions. Do not deploy without representative workload coverage, full dependency review, testing, rollback access and administrator approval. RPO does not load or enforce these policies.

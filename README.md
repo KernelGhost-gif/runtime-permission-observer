@@ -65,7 +65,10 @@ Protect databases, backups and exports. Filesystem mode bits do not protect agai
 
 ## Permission intelligence and policy output
 
-`rpo report` groups events by executable hash when available and summarizes operations and network destinations. A user-maintained manifest can declare file read/write/metadata patterns, network destination patterns, mount targets, capabilities and syscalls. Successful filesystem mutation events are checked against write patterns, including both captured paths for rename and link operations. `rpo report --manifest FILE` reports observed deviations. The comparison is bounded by the observation window and collector coverage; missing events do not prove that an application never performs an operation.
+The manifest contract is published as [docs/manifest.schema.json](docs/manifest.schema.json); the example at [docs/manifest.example.json](docs/manifest.example.json) uses that schema.
+
+`rpo report` groups events by executable hash when available and summarizes operations and network destinations. `rpo report` also lists evidence-linked security signals for successful kernel-module, BPF, ptrace, mount, namespace, capability-gain and selected metadata operations. Severity is a triage label, not an automated maliciousness verdict; interpret it with the process, workload and observation-window context.
+A user-maintained manifest can declare file read/write/metadata patterns, network destination patterns, mount targets, capabilities and syscalls. Successful filesystem mutation events are checked against write patterns, including both captured paths for rename and link operations. `rpo report --manifest FILE` reports observed deviations. The comparison is bounded by the observation window and collector coverage; missing events do not prove that an application never performs an operation.
 
 `rpo policy generate PID` writes or prints:
 
