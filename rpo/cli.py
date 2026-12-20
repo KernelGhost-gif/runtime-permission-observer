@@ -40,8 +40,9 @@ def _duration(value):
 
 def _since(value):
     if not value: return None
-    parsed = _duration(value)
-    return time.time_ns() - parsed if value[-1:].lower() in {"s","m","h","d"} else parsed
+    normalized = value.strip()
+    parsed = _duration(normalized)
+    return time.time_ns() - parsed if normalized[-1:].lower() in {"s","m","h","d"} else parsed
 
 
 def _json(value):
@@ -78,6 +79,10 @@ def build_parser():
     status = sub.add_parser("status"); status.add_argument("--json", action="store_true"); _add_db(status)
     verify = sub.add_parser("verify", help="check the active database and retained archives")
     verify.add_argument("--json", action="store_true"); _add_db(verify)
+    backup = sub.add_parser("backup", help="create a private consistent backup of all event databases")
+    backup.add_argument("output"); _add_db(backup)
+    doctor = sub.add_parser("doctor", help="inspect local collector and kernel prerequisites")
+    doctor.add_argument("--json", action="store_true")
     mon = sub.add_parser("monitor"); mon.add_argument("--interval", type=float, default=1.0)
     mon.add_argument("--network-interval", type=float, default=5.0); mon.add_argument("--duration", type=float)
     mon.add_argument("--no-network", action="store_true"); mon.add_argument("--no-ebpf", action="store_true")
@@ -156,6 +161,34 @@ def main(argv=None):
                     for detail in database["details"]:
                         if detail != "ok": print(f"  {detail}")
             return 0 if value["ok"] else 1
+        if args.command == "backup":
+            with EventStore(args.db) as store:
+                value = store.backup(args.output)
+            _json(value)
+            return 0
+        if args.command == "doctor":
+            checks = {
+                "linux": sys.platform.startswith("linux"),
+                "procfs_present": Path("/proc").is_dir(),
+                "procfs_readable": os.access("/proc/self/status", os.R_OK),
+                "raw_syscalls_tracepoint": any(Path(p).exists() for p in (
+                    "/sys/kernel/tracing/events/raw_syscalls/sys_enter/format",
+                    "/sys/kernel/debug/tracing/events/raw_syscalls/sys_enter/format")),
+                "bcc_python": False,
+                "kernel_release": __import__("platform").release(),
+                "effective_uid": os.geteuid() if hasattr(os, "geteuid") else None,
+            }
+            try:
+                import bcc  # noqa: F401
+                checks["bcc_python"] = True
+            except ImportError:
+                pass
+            checks["ebpf_ready"] = all(checks[k] for k in
+                ("linux", "procfs_present", "procfs_readable", "raw_syscalls_tracepoint", "bcc_python"))
+            if args.json: _json(checks)
+            else:
+                for key, value in checks.items(): print(f"{key}: {value}")
+            return 0 if checks["linux"] and checks["procfs_present"] and checks["procfs_readable"] else 1
         with EventStore(args.db) as store:
             if args.command == "timeline":
                 if args.pid <= 0: raise ValueError("PID must be positive")

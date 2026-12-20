@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from rpo.analysis import compare_manifest, summarize
-from rpo.cli import _duration, _write_private
+from rpo.cli import _duration, _since, _write_private
 from rpo.collector import Monitor
 from rpo.ebpf import BPF_SOURCE, SYSCALLS
 from rpo.model import Event, redact_resource
@@ -187,6 +187,14 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(monitor.stop_event.is_set())
         self.assertIn("runtime failure", monitor.ebpf_error)
 
+
+    def test_since_accepts_trailing_whitespace(self):
+        import time
+        before = time.time_ns()
+        parsed = _since("1h ")
+        after = time.time_ns()
+        self.assertGreaterEqual(parsed, before - 3_600_000_000_000)
+        self.assertLessEqual(parsed, after - 3_600_000_000_000 + 2_000_000)
 
     def test_duration_rejects_nan_infinity_and_empty(self):
         for value in ("nans", "infs", "", "   ", "1e999s"):

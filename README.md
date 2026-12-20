@@ -22,6 +22,8 @@ Optional eBPF collection requires the distribution's BCC runtime and Python bind
 ```sh
 rpo status
 rpo verify --json
+rpo backup ./rpo-backup.zip
+rpo doctor --json
 rpo processes
 rpo inspect <PID>
 rpo monitor                         # BCC/eBPF is attempted; procfs fallback remains available
@@ -53,7 +55,7 @@ The eBPF collector captures syscall entry arguments and exit return values for a
 
 ## Storage, privacy and retention
 
-The default database is `$XDG_STATE_HOME/rpo/events.sqlite3` or `~/.local/state/rpo/events.sqlite3`. Newly created state directories use mode `0700`; the SQLite database is set to `0600`. `rpo status` reports the actual database and directory modes. Database paths that are symlinks or non-regular files are rejected. SQLite storage rotates to timestamped archives when the UTC day changes or the active database reaches the configured size limit. History queries, reports, timelines, exports and event counts include retained archives as well as the active database. Retention pruning removes expired archives and their sidecars. Run `rpo verify` to execute SQLite `quick_check` against the active database and retained archives.
+The default database is `$XDG_STATE_HOME/rpo/events.sqlite3` or `~/.local/state/rpo/events.sqlite3`. Newly created state directories use mode `0700`; the SQLite database is set to `0600`. `rpo status` reports the actual database and directory modes. Database paths that are symlinks or non-regular files are rejected. SQLite storage rotates to timestamped archives when the UTC day changes or the active database reaches the configured size limit. History queries, reports, timelines, exports and event counts include retained archives as well as the active database. Retention pruning removes expired archives and their sidecars. Run `rpo verify` to execute SQLite `quick_check` against the active database and retained archives. `rpo backup PATH` creates an atomic owner-only ZIP containing consistent snapshots of the active database and retained archives, with SHA-256 checksums in its manifest. `rpo doctor` checks procfs visibility and whether the kernel tracepoint and BCC prerequisites are present; it does not load a BPF program.
 
 The database is local: RPO has no network client, uploader, daemon listener, remote-control endpoint or persistence mechanism. Home-directory file paths are redacted by default to `~/[redacted]`; ambiguous relative file paths are redacted because their working directory cannot be safely resolved. `--no-redact` disables resource-path redaction for a monitoring session. Process command lines and file contents are not collected. Exports and generated policy files are created with owner-only permissions.
 
@@ -76,6 +78,8 @@ Generated policies are **review material only**. The suggested Seccomp default a
 ```text
 rpo status [--json] [--db PATH]
 rpo verify [--json] [--db PATH]
+rpo backup OUTPUT [--db PATH]
+rpo doctor [--json]
 rpo monitor [--interval SEC] [--network-interval SEC] [--duration SEC]
             [--no-network] [--no-ebpf] [--no-redact] [--db PATH]
             [--max-db-mb N] [--retention-days N]
