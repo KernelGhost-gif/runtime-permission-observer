@@ -10,11 +10,13 @@ from .procfs import ProcessObserver, NetworkObserver
 class Monitor:
     def __init__(self, store, *, interval=1.0, network_interval=5.0, use_ebpf=True,
                  redact=True, use_network=True, ebpf_queue_size=8192):
-        if (not math.isfinite(interval) or not math.isfinite(network_interval)
+        if (isinstance(interval, bool) or not isinstance(interval, (int, float))
+                or isinstance(network_interval, bool) or not isinstance(network_interval, (int, float))
+                or not math.isfinite(interval) or not math.isfinite(network_interval)
                 or interval < 0.1 or network_interval < interval):
-            raise ValueError("intervals must be finite; interval must be >=0.1s and network_interval >= interval")
-        if ebpf_queue_size < 1:
-            raise ValueError("ebpf_queue_size must be positive")
+            raise ValueError("intervals must be finite numbers; interval must be >=0.1s and network_interval >= interval")
+        if isinstance(ebpf_queue_size, bool) or not isinstance(ebpf_queue_size, int) or ebpf_queue_size < 1:
+            raise ValueError("ebpf_queue_size must be a positive integer")
         self.store, self.interval, self.network_interval = store, interval, network_interval
         self.processes = ProcessObserver()
         self.network = NetworkObserver()
@@ -96,7 +98,9 @@ class Monitor:
 
     def run(self, *, duration=None):
         import time
-        if duration is not None and (not math.isfinite(duration) or duration <= 0):
+        if duration is not None and (
+                isinstance(duration, bool) or not isinstance(duration, (int, float))
+                or not math.isfinite(duration) or duration <= 0):
             raise ValueError("duration must be a finite positive number")
         start = time.monotonic()
         next_net = 0.0

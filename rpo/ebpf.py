@@ -43,6 +43,9 @@ static __always_inline int tracked(long id) {
 #ifdef __NR_fchmodat
  if (id == __NR_fchmodat) return 1;
 #endif
+#ifdef __NR_fchmodat2
+ if (id == __NR_fchmodat2) return 1;
+#endif
 #ifdef __NR_chown
  if (id == __NR_chown) return 1;
 #endif
@@ -80,6 +83,9 @@ TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
 #ifdef __NR_fchmodat
  if (id == __NR_fchmodat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
 #endif
+#ifdef __NR_fchmodat2
+ if (id == __NR_fchmodat2) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
 #ifdef __NR_chown
  if (id == __NR_chown) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
 #endif
@@ -95,8 +101,8 @@ TRACEPOINT_PROBE(raw_syscalls, sys_exit) {
 """
 
 SYSCALLS = {
- "x86_64": {257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect", 90:"chmod", 91:"fchmod", 268:"fchmodat", 92:"chown", 93:"fchown", 260:"fchownat", 126:"capset"},
- "aarch64": {56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect", 53:"fchmodat", 52:"fchmod", 55:"fchown", 54:"fchownat", 91:"capset"},
+ "x86_64": {257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect", 90:"chmod", 91:"fchmod", 268:"fchmodat", 452:"fchmodat2", 92:"chown", 93:"fchown", 260:"fchownat", 126:"capset"},
+ "aarch64": {56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect", 53:"fchmodat", 452:"fchmodat2", 52:"fchmod", 55:"fchown", 54:"fchownat", 91:"capset"},
 }
 
 class _Data(ctypes.Structure):
@@ -131,7 +137,7 @@ class BCCCollector:
         operation = {
             "openat":"file.open", "openat2":"file.open", "execve":"process.exec",
             "execveat":"process.exec", "connect":"network.connect_attempt",
-            "chmod":"file.chmod", "fchmod":"file.chmod", "fchmodat":"file.chmod",
+            "chmod":"file.chmod", "fchmod":"file.chmod", "fchmodat":"file.chmod", "fchmodat2":"file.chmod",
             "chown":"file.chown", "fchown":"file.chown", "fchownat":"file.chown",
             "capset":"capability.set",
         }.get(name, "syscall")

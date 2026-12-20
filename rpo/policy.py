@@ -19,7 +19,11 @@ def manifest_template(executable: str, sha256: str = "") -> dict:
 
 
 def generate_policy(events: Iterable[Event], *, pid: int) -> dict:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        raise ValueError("pid must be a positive integer")
     items = list(events)
+    if any(not isinstance(event, Event) for event in items):
+        raise TypeError("policy input must contain Event objects")
     syscall_names = sorted({str(e.details["syscall"]) for e in items if e.details.get("syscall")})
     successful_syscall_names = sorted({str(e.details["syscall"]) for e in items
                                        if e.details.get("syscall") and e.result == "success"})
@@ -30,9 +34,16 @@ def generate_policy(events: Iterable[Event], *, pid: int) -> dict:
                 flags_value = event.details.get("flags")
                 if flags_value is None:
                     continue
-                flags = int(flags_value)
+                try:
+                    flags = int(flags_value)
+                except (TypeError, ValueError):
+                    continue
                 import os
-                access = "write_file" if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND) else "read_file"
+                if getattr(os, "O_PATH", 0) and flags & os.O_PATH:
+                    continue
+                writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+                writing_mask |= getattr(os, "O_TMPFILE", 0)
+                access = "write_file" if flags & writing_mask else "read_file"
                 paths[event.resource].add(access)
     machine = platform.machine().lower()
     arch = ARCH.get(machine)

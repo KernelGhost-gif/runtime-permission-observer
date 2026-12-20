@@ -72,12 +72,20 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
         elif event.operation == "file.open" and event.result in {"success", "observed"}:
             flags_value = event.details.get("flags")
             if flags_value is not None:
-                flags = int(flags_value)
-                import os
-                writing = bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
-                patterns = write_patterns if writing else read_patterns
-                if patterns and not _matches(event.resource, patterns):
-                    findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
+                try:
+                    flags = int(flags_value)
+                except (TypeError, ValueError):
+                    flags = None
+                if flags is not None:
+                    import os
+                    if getattr(os, "O_PATH", 0) and flags & os.O_PATH:
+                        continue
+                    writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+                    writing_mask |= getattr(os, "O_TMPFILE", 0)
+                    writing = bool(flags & writing_mask)
+                    patterns = write_patterns if writing else read_patterns
+                    if patterns and not _matches(event.resource, patterns):
+                        findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
         elif event.operation in {"file.chmod", "file.chown"} and event.result in {"success", "observed"} and meta_patterns and not _matches(event.resource, meta_patterns):
             findings.append(_finding("undeclared_file_metadata_change", event, event.resource))
         elif event.operation == "capability.change":
@@ -87,12 +95,12 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
                 mask = 0
             names = [f"CAP_{CAP_NAMES[b]}" if b < len(CAP_NAMES) else f"CAP_UNKNOWN_BIT_{b}"
                      for b in range(64) if mask & (1 << b)]
-            unexpected = [name for name in names if name not in caps]
+            unexpected = [name for name in names if not _matches(name, list(caps))] if caps else []
             if unexpected:
                 findings.append(_finding("new_effective_capability", event, ",".join(unexpected)))
         elif event.operation == "capability.check":
             cap = str(event.details.get("capability", event.resource))
-            if caps and cap not in caps:
+            if caps and not _matches(cap, list(caps)):
                 findings.append(_finding("undeclared_capability_check", event, cap))
         syscall = event.details.get("syscall")
         if syscall and syscalls and str(syscall) not in syscalls:
