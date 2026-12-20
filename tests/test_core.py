@@ -1,5 +1,7 @@
+import hashlib
 import json
 import socket
+import sqlite3
 import tempfile
 import zipfile
 import unittest
@@ -51,6 +53,11 @@ class CoreTests(unittest.TestCase):
             Event(timestamp_ns=1, pid=1, details={"n": float("nan")})
         with self.assertRaises(ValueError):
             Event(timestamp_ns=1, pid=1, confidence=None)
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=1, pid=1, details={"not_json": object()})
+        for name in ("resource", "executable", "executable_sha256", "pid_namespace", "result"):
+            with self.subTest(field=name), self.assertRaises(ValueError):
+                Event(timestamp_ns=1, pid=1, **{name: None})
 
     def test_proc_parsers_and_namespaces(self):
         parsed = parse_stat(stat_line())
@@ -60,6 +67,11 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(status["cap_eff"], 5)
         self.assertTrue(status["no_new_privs"])
         self.assertEqual(decode_proc_address("0100007F", socket.AF_INET), "127.0.0.1")
+        self.assertEqual(decode_proc_address("7F000001", socket.AF_INET, byteorder="big"), "127.0.0.1")
+        self.assertEqual(decode_proc_address("00000000000000000000000000000001",
+                                             socket.AF_INET6, byteorder="big"), "::1")
+        with self.assertRaises(ValueError):
+            decode_proc_address("0100007F", socket.AF_INET, byteorder="invalid")
         for invalid in ("", "abc", "zz00007F", "0000000000000000"):
             with self.assertRaises(ValueError):
                 decode_proc_address(invalid, socket.AF_INET)
@@ -83,6 +95,17 @@ class CoreTests(unittest.TestCase):
             events, retained = observer.poll()
             self.assertEqual(events, [])
             self.assertEqual([item.pid for item in retained], [processes[0].pid])
+
+    def test_process_observer_preserves_known_process_when_metadata_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = fake_proc(Path(td))
+            observer = ProcessObserver(td)
+            events, processes = observer.poll()
+            self.assertIn("process.start", [item.operation for item in events])
+            (base / "status").rename(base / "status.hidden")
+            events, retained = observer.poll()
+            self.assertEqual(events, [])
+            self.assertEqual(retained[0].start_time_ticks, processes[0].start_time_ticks)
 
     def test_process_observer_lifecycle(self):
         with tempfile.TemporaryDirectory() as td:
@@ -148,6 +171,22 @@ class CoreTests(unittest.TestCase):
                     manifest = json.loads(archive.read("manifest.json"))
                     self.assertEqual(manifest["format"], "rpo-sqlite-backup")
                     self.assertEqual(len(manifest["files"]), 2)
+                    restored_events = 0
+                    for item in manifest["files"]:
+                        payload = archive.read(item["path"])
+                        self.assertEqual(len(payload), item["size"])
+                        self.assertEqual(hashlib.sha256(payload).hexdigest(), item["sha256"])
+                        restored = Path(td) / Path(item["path"]).name
+                        restored.write_bytes(payload)
+                        connection = sqlite3.connect(restored)
+                        try:
+                            self.assertEqual(connection.execute("PRAGMA quick_check").fetchone()[0], "ok")
+                            count = connection.execute("SELECT count(*) FROM events").fetchone()[0]
+                            self.assertEqual(count, item["event_count"])
+                            restored_events += count
+                        finally:
+                            connection.close()
+                    self.assertEqual(restored_events, manifest["event_count"])
                 store.close()
                 store.close()
                 with self.assertRaises(RuntimeError):

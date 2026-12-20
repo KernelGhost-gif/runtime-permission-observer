@@ -182,6 +182,7 @@ class ProcfsParserMatrix(unittest.TestCase):
                 parse_stat(raw)
 
     def test_ipv4_address_matrix(self):
+        self.assertEqual(decode_proc_address("7F000001", socket.AF_INET, byteorder="big"), "127.0.0.1")
         cases = [
             ("0100007F", "127.0.0.1"),
             ("08080808", "8.8.8.8"),
@@ -193,6 +194,8 @@ class ProcfsParserMatrix(unittest.TestCase):
                 self.assertEqual(decode_proc_address(encoded, socket.AF_INET), expected)
 
     def test_ipv6_address_matrix(self):
+        self.assertEqual(decode_proc_address("00000000000000000000000000000001",
+                                             socket.AF_INET6, byteorder="big"), "::1")
         cases = [
             ("00000000000000000000000001000000", "::1"),
             ("00000000000000000000000000000000", "::"),

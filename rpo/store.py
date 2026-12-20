@@ -292,7 +292,7 @@ class EventStore:
             work = Path(temp_name)
             manifest = {"format": "rpo-sqlite-backup", "version": 1,
                         "created_utc": datetime.now(timezone.utc).isoformat(),
-                        "source_database": self.path.name, "files": []}
+                        "source_database": self.path.name, "event_count": 0, "files": []}
             zip_path = work / "backup.zip"
             with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
                 for index, (source_path, existing, archive_name) in enumerate(sources):
@@ -305,6 +305,8 @@ class EventStore:
                             uri = source_path.resolve().as_uri() + "?mode=ro"
                             source_conn = sqlite3.connect(uri, uri=True, timeout=20)
                         source_conn.backup(destination_conn, pages=256, sleep=0.01)
+                        snapshot_event_count = int(destination_conn.execute(
+                            "SELECT count(*) FROM events").fetchone()[0])
                     finally:
                         destination_conn.close()
                         if owned and source_conn is not None:
@@ -314,9 +316,10 @@ class EventStore:
                         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                             digest.update(chunk)
                     bundle.write(snapshot, archive_name)
+                    manifest["event_count"] += snapshot_event_count
                     manifest["files"].append({"path": archive_name, "size": snapshot.stat().st_size,
+                                              "event_count": snapshot_event_count,
                                               "sha256": digest.hexdigest()})
-                manifest["event_count"] = self.count()
                 bundle.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
             os.chmod(zip_path, 0o600)
             with zip_path.open("rb") as stream:

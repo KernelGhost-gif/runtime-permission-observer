@@ -76,16 +76,19 @@ class Event:
         if not isinstance(self.details, dict):
             raise ValueError("details must be an object")
         try:
-            encoded = json.dumps(self.details, separators=(",", ":"), default=str, allow_nan=False)
-        except (TypeError, ValueError) as exc:
+            encoded = json.dumps(self.details, separators=(",", ":"), allow_nan=False)
+        except (TypeError, ValueError, RecursionError) as exc:
             raise ValueError(f"details must be finite JSON-compatible data: {exc}") from exc
         if len(encoded.encode("utf-8")) > MAX_DETAILS:
             raise ValueError("details exceeds the 16 KiB limit")
-        self.resource = str(self.resource or "")[:MAX_RESOURCE]
-        self.executable = str(self.executable or "")[:MAX_RESOURCE]
-        self.executable_sha256 = str(self.executable_sha256 or "")[:128]
-        self.pid_namespace = str(self.pid_namespace or "")[:128]
-        self.result = str(self.result or "observed")[:128]
+        for name in ("resource", "executable", "executable_sha256", "pid_namespace", "result"):
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"{name} must be a string")
+        self.resource = self.resource[:MAX_RESOURCE]
+        self.executable = self.executable[:MAX_RESOURCE]
+        self.executable_sha256 = self.executable_sha256[:128]
+        self.pid_namespace = self.pid_namespace[:128]
+        self.result = self.result[:128]
 
     @classmethod
     def now(cls, **kwargs: Any) -> "Event":

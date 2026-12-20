@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import socket
+import sys
 import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
@@ -199,12 +200,27 @@ class ProcessObserver:
 
     def poll(self) -> tuple[list[Event], list[ProcessInfo]]:
         try:
-            with os.scandir(self.proc_root) as probe:
-                next(iter(probe), None)
+            with os.scandir(self.proc_root) as entries:
+                candidate_pids = {int(entry.name) for entry in entries if entry.name.isdecimal()}
         except OSError:
             # An unavailable procfs root is an observation outage, not evidence of exit.
             return [], list(self.known.values())
-        current = {p.pid: p for p in list_processes(self.proc_root, hash_executables=False)}
+        if not candidate_pids and self.known:
+            # An empty/unpopulated procfs view is not enough evidence to declare every process dead.
+            return [], list(self.known.values())
+        current: dict[int, ProcessInfo] = {}
+        unreadable: set[int] = set()
+        for pid in sorted(candidate_pids):
+            info = snapshot_process(pid, self.proc_root, hash_executable=False)
+            if info is None:
+                unreadable.add(pid)
+            else:
+                current[pid] = info
+        # hidepid, ptrace restrictions and per-process races can hide metadata while
+        # the numeric PID directory still exists. Retain its prior identity, not an exit.
+        for pid in unreadable:
+            if pid in self.known:
+                current[pid] = self.known[pid]
         events: list[Event] = []
         now = time.time_ns()
         for pid, info in current.items():
@@ -252,8 +268,11 @@ class ProcessObserver:
         return events, list(current.values())
 
 
-def decode_proc_address(encoded: str, family: int) -> str:
+def decode_proc_address(encoded: str, family: int, *, byteorder: str | None = None) -> str:
     expected = 8 if family == socket.AF_INET else 32 if family == socket.AF_INET6 else 0
+    order = byteorder or sys.byteorder
+    if order not in {"little", "big"}:
+        raise ValueError("byteorder must be 'little' or 'big'")
     if not expected or not isinstance(encoded, str) or len(encoded) != expected:
         raise ValueError("invalid procfs address encoding")
     try:
@@ -263,12 +282,13 @@ def decode_proc_address(encoded: str, family: int) -> str:
     if family == socket.AF_INET:
         if len(raw) != 4:
             raise ValueError("invalid IPv4 address width")
-        return socket.inet_ntop(socket.AF_INET, raw[::-1])
+        return socket.inet_ntop(socket.AF_INET, raw[::-1] if order == "little" else raw)
     if family == socket.AF_INET6:
         if len(raw) != 16:
             raise ValueError("invalid IPv6 address width")
         # /proc/net/tcp6 stores four native-endian 32-bit words.
-        raw = b"".join(raw[i:i+4][::-1] for i in range(0, 16, 4))
+        if order == "little":
+            raw = b"".join(raw[i:i+4][::-1] for i in range(0, 16, 4))
         return socket.inet_ntop(socket.AF_INET6, raw)
     raise ValueError("unsupported address family")
 
