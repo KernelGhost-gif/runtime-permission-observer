@@ -409,6 +409,36 @@ class CoreTests(unittest.TestCase):
                          ["mount", "openat", "openat2"])
         self.assertEqual(policy["manifest_template"]["observed_permissions"]["file_access"], [])
 
+    def test_open_read_write_modes_require_both_manifest_permissions(self):
+        import os
+        item = Event.now(pid=34, operation="file.open", resource="/shared/state.db",
+                         result="success", details={"flags": os.O_RDWR})
+        manifest = {"version":1,"application":{},
+                    "declared_permissions":{"files":{
+                        "read":["/shared/*"], "write":["/other/*"]}}}
+        report = compare_manifest([item], manifest)
+        self.assertEqual(report["finding_count"], 1)
+        self.assertEqual(report["findings"][0]["kind"], "undeclared_file_write")
+
+    def test_open_create_flag_requires_write_permission_even_with_read_only_mode(self):
+        import os
+        item = Event.now(pid=35, operation="file.open", resource="/tmp/new.db",
+                         result="success", details={"flags": os.O_RDONLY | os.O_CREAT})
+        manifest = {"version":1,"application":{},
+                    "declared_permissions":{"files":{
+                        "read":["/tmp/*"], "write":["/var/lib/*"]}}}
+        report = compare_manifest([item], manifest)
+        self.assertEqual(report["finding_count"], 1)
+        self.assertEqual(report["findings"][0]["kind"], "undeclared_file_write")
+
+    def test_landlock_suggestion_preserves_read_write_open_modes(self):
+        import os
+        item = Event.now(pid=36, operation="file.open", resource="/shared/state.db",
+                         result="success", details={"flags": os.O_RDWR})
+        result = generate_policy([item], pid=36)
+        self.assertEqual(result["landlock_suggestion"]["rules"],
+                         [{"path":"/shared/state.db","access":["read_file","write_file"]}])
+
     def test_analysis_and_review_policy(self):
         events = [
             Event.now(pid=8, executable="/usr/bin/demo", executable_sha256="digest",

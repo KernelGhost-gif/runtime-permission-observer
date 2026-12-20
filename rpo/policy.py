@@ -13,7 +13,7 @@ def manifest_template(executable: str, sha256: str = "") -> dict:
     return {"schema": "https://kernelghost-gif.github.io/runtime-permission-observer/manifest-v1.json",
             "version": 1, "application": {"executable": executable, "sha256": sha256},
             "declared_permissions": {"files": {"read": [], "write": [], "metadata": []},
-                                     "network": [], "capabilities": [], "syscalls": []},
+                                     "network": [], "capabilities": [], "mounts": [], "syscalls": []},
             "notes": ["Populate only from an application-owner-reviewed permission declaration.",
                       "Empty arrays are unspecified declarations, not a claim of no permission required."]}
 
@@ -41,10 +41,13 @@ def generate_policy(events: Iterable[Event], *, pid: int) -> dict:
                 import os
                 if getattr(os, "O_PATH", 0) and flags & os.O_PATH:
                     continue
-                writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
-                writing_mask |= getattr(os, "O_TMPFILE", 0)
-                access = "write_file" if flags & writing_mask else "read_file"
-                paths[event.resource].add(access)
+                access_mode = flags & os.O_ACCMODE
+                write_intent = bool(flags & (os.O_CREAT | os.O_TRUNC | os.O_APPEND |
+                                             getattr(os, "O_TMPFILE", 0)))
+                if access_mode in (os.O_RDONLY, os.O_RDWR):
+                    paths[event.resource].add("read_file")
+                if access_mode in (os.O_WRONLY, os.O_RDWR) or write_intent:
+                    paths[event.resource].add("write_file")
     machine = platform.machine().lower()
     arch = ARCH.get(machine)
     manifest = manifest_template(items[0].executable if items else "", items[0].executable_sha256 if items else "")

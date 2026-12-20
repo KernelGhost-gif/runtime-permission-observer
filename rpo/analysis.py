@@ -83,12 +83,17 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
                 if flags is not None:
                     import os
                     if not (getattr(os, "O_PATH", 0) and flags & os.O_PATH):
-                        writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
-                        writing_mask |= getattr(os, "O_TMPFILE", 0)
-                        writing = bool(flags & writing_mask)
-                        patterns = write_patterns if writing else read_patterns
-                        if patterns and not _matches(event.resource, patterns):
-                            findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
+                        access_mode = flags & os.O_ACCMODE
+                        write_intent = bool(flags & (os.O_CREAT | os.O_TRUNC | os.O_APPEND |
+                                                     getattr(os, "O_TMPFILE", 0)))
+                        required = []
+                        if access_mode in (os.O_RDONLY, os.O_RDWR):
+                            required.append(("undeclared_file_read", read_patterns))
+                        if access_mode in (os.O_WRONLY, os.O_RDWR) or write_intent:
+                            required.append(("undeclared_file_write", write_patterns))
+                        for finding_kind, patterns in required:
+                            if patterns and not _matches(event.resource, patterns):
+                                findings.append(_finding(finding_kind, event, event.resource))
         elif event.operation in write_operations and event.result in {"success", "observed"} and write_patterns:
             candidates = [event.resource]
             secondary = event.details.get("secondary_path")

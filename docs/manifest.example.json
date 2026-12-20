@@ -7,14 +7,31 @@
   },
   "declared_permissions": {
     "files": {
-      "read": ["/etc/example/**", "/usr/share/example/**"],
-      "write": ["/var/lib/example/**"],
+      "read": [
+        "/etc/example/**",
+        "/usr/share/example/**"
+      ],
+      "write": [
+        "/var/lib/example/**"
+      ],
       "metadata": []
     },
-    "network": ["127.0.0.1:8443", "192.0.2.10:443"],
+    "network": [
+      "127.0.0.1:8443",
+      "192.0.2.10:443"
+    ],
     "capabilities": [],
-    "mounts": ["/mnt/app-data"],
-    "syscalls": ["read", "write", "openat", "connect"]
+    "mounts": [
+      "/mnt/app-data"
+    ],
+    "syscalls": [
+      "read",
+      "write",
+      "openat",
+      "connect"
+    ]
   },
-  "notes": ["Replace example paths and destinations with an owner-reviewed policy."]
+  "notes": [
+    "Replace example paths and destinations with an owner-reviewed policy."
+  ]
 }
