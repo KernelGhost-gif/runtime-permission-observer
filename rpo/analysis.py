@@ -56,7 +56,7 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
     declared = manifest.get("declared_permissions", {})
     if not isinstance(declared, dict):
         raise ValueError("declared_permissions must be an object")
-    files = declared.get("files", {}) or {}
+    files = declared.get("files", {})
     if not isinstance(files, dict):
         raise ValueError("files permissions must be an object")
     read_patterns = _patterns(files.get("read", []))
@@ -103,7 +103,7 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
             if caps and not _matches(cap, list(caps)):
                 findings.append(_finding("undeclared_capability_check", event, cap))
         syscall = event.details.get("syscall")
-        if syscall and syscalls and str(syscall) not in syscalls:
+        if syscall and syscalls and not _matches(str(syscall), list(syscalls)):
             findings.append(_finding("undeclared_syscall", event, str(syscall)))
     categories = [name for name, value in (("file_read", read_patterns), ("file_write", write_patterns),
         ("file_metadata", meta_patterns), ("network", net_patterns), ("capabilities", caps), ("syscalls", syscalls)) if value]
