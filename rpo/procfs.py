@@ -8,6 +8,7 @@ import re
 import socket
 import struct
 import time
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable
@@ -78,10 +79,28 @@ def parse_status(raw: str) -> dict[str, int | bool]:
     return values
 
 
-def sha256_executable(pid: int, proc_root: str = "/proc", max_bytes: int = 128 * 1024 * 1024) -> str:
-    """Hash the executable through /proc/PID/exe, with a bounded read and race handling."""
+def _read_start_time(pid: int, proc_root: str = "/proc") -> int | None:
+    try:
+        raw = Path(proc_root, str(pid), "stat").read_text(encoding="utf-8", errors="replace")
+        return int(parse_stat(raw)["start_time_ticks"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def process_identity_matches(info: ProcessInfo, proc_root: str = "/proc") -> bool:
+    """Return false when a PID vanished or was reused since the snapshot."""
+    return _read_start_time(info.pid, proc_root) == info.start_time_ticks
+
+
+def sha256_executable(pid: int, proc_root: str = "/proc", max_bytes: int = 128 * 1024 * 1024,
+                      *, expected_start_time_ticks: int | None = None) -> str:
+    """Hash /proc/PID/exe only while the PID's kernel start-time identity remains stable."""
     path = os.path.join(proc_root, str(pid), "exe")
     digest = hashlib.sha256()
+    start_before = _read_start_time(pid, proc_root)
+    if start_before is None or (expected_start_time_ticks is not None
+                                and start_before != expected_start_time_ticks):
+        return ""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
         with os.fdopen(fd, "rb", closefd=True) as stream:
@@ -90,6 +109,8 @@ def sha256_executable(pid: int, proc_root: str = "/proc", max_bytes: int = 128 *
                 return ""
             while chunk := stream.read(1024 * 1024):
                 digest.update(chunk)
+        if _read_start_time(pid, proc_root) != start_before:
+            return ""
         return digest.hexdigest()
     except (OSError, PermissionError, ProcessLookupError):
         return ""
@@ -109,7 +130,8 @@ def snapshot_process(pid: int, proc_root: str = "/proc", *, hash_executable: boo
         verify = parse_stat(Path(base, "stat").read_text(encoding="utf-8", errors="replace"))
         if stat["start_time_ticks"] != verify["start_time_ticks"]:
             return None
-        digest = sha256_executable(pid, proc_root) if hash_executable else ""
+        digest = sha256_executable(pid, proc_root,
+                                    expected_start_time_ticks=int(stat["start_time_ticks"])) if hash_executable else ""
         return ProcessInfo(
             pid=pid,
             ppid=int(stat["ppid"]),
@@ -169,7 +191,8 @@ class ProcessObserver:
         for pid, info in current.items():
             previous = self.known.get(pid)
             if previous is None or previous.start_time_ticks != info.start_time_ticks:
-                info.executable_sha256 = sha256_executable(pid, self.proc_root)
+                info.executable_sha256 = sha256_executable(
+                    pid, self.proc_root, expected_start_time_ticks=info.start_time_ticks)
                 events.append(_event_for_process(info, "process.start", info.executable, {
                     "observation": "first_seen_by_polling", "state": info.state,
                     "parent_pid": info.ppid, "pid_namespace": info.pid_namespace,
@@ -248,12 +271,14 @@ class NetworkObserver:
 
     def __init__(self, proc_root: str = "/proc") -> None:
         self.proc_root = proc_root
-        self.seen: set[tuple[int, int, int, str, int]] = set()
+        self.seen: OrderedDict[tuple[int, int, int, str, int], None] = OrderedDict()
 
     def poll(self, processes: Iterable[ProcessInfo]) -> list[Event]:
         by_namespace: dict[str, tuple[int, dict[int, dict[str, str | int]]]] = {}
         process_sockets: list[tuple[ProcessInfo, set[int]]] = []
         for process in processes:
+            if not process_identity_matches(process, self.proc_root):
+                continue
             fd_dir = os.path.join(self.proc_root, str(process.pid), "fd")
             inodes: set[int] = set()
             try:
@@ -283,6 +308,8 @@ class NetworkObserver:
                 by_namespace[process.net_namespace] = (process.pid, endpoints)
         events: list[Event] = []
         for process, inodes in process_sockets:
+            if not process_identity_matches(process, self.proc_root):
+                continue
             endpoints = by_namespace.get(process.net_namespace, (0, {}))[1]
             for inode in inodes:
                 endpoint = endpoints.get(inode)
@@ -291,8 +318,9 @@ class NetworkObserver:
                 address, port = str(endpoint["remote_address"]), int(endpoint["remote_port"])
                 key = (process.pid, process.start_time_ticks, inode, address, port)
                 if key in self.seen:
+                    self.seen.move_to_end(key)
                     continue
-                self.seen.add(key)
+                self.seen[key] = None
                 remote = f"{address}:{port}"
                 events.append(Event.now(
                     pid=process.pid, ppid=process.ppid, start_time_ticks=process.start_time_ticks,
@@ -306,6 +334,7 @@ class NetworkObserver:
                              "limitations": "short-lived and failed connection attempts are not visible here"},
                 ))
         if len(self.seen) > 100_000:
-            # Bound memory in long-running daemons; old observations may be reported again.
-            self.seen = set(list(self.seen)[-50_000:])
+            # Evict the oldest observations deterministically; old peers may be reported again.
+            for _ in range(len(self.seen) - 50_000):
+                self.seen.popitem(last=False)
         return events

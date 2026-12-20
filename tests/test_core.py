@@ -9,7 +9,8 @@ from rpo.collector import Monitor
 from rpo.ebpf import BPF_SOURCE
 from rpo.model import Event, redact_resource
 from rpo.policy import generate_policy
-from rpo.procfs import ProcessObserver, decode_proc_address, parse_stat, parse_status
+from rpo.procfs import (ProcessObserver, decode_proc_address, parse_stat, parse_status,
+                         process_identity_matches, sha256_executable, snapshot_process)
 from rpo.store import EventStore
 
 
@@ -57,6 +58,11 @@ class CoreTests(unittest.TestCase):
             events, processes = observer.poll()
             self.assertEqual([e.operation for e in events], ["process.start"])
             self.assertEqual(processes[0].pid, 120)
+            self.assertTrue(sha256_executable(120, td, expected_start_time_ticks=900))
+            self.assertEqual(sha256_executable(120, td, expected_start_time_ticks=901), "")
+            self.assertTrue(process_identity_matches(processes[0], td))
+            (base / "stat").write_text(stat_line(ticks=901))
+            self.assertFalse(process_identity_matches(processes[0], td))
             (base / "status").write_text("Uid:\t1000\t1001\nGid:\t1000\t1000\nCapEff:\t3\nNoNewPrivs:\t0\n")
             events, _ = observer.poll()
             self.assertIn("identity.change", [e.operation for e in events])
