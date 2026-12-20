@@ -69,7 +69,7 @@ class CoreTests(unittest.TestCase):
             parse_stat("not-a-proc-stat")
         self.assertIsNone(snapshot_process(0))
         self.assertIsNone(snapshot_process(-2))
-        self.assertEqual(sha256_executable(120, td, max_bytes=0), "")
+        self.assertEqual(sha256_executable(120, "/proc", max_bytes=0), "")
         with self.assertRaises(ValueError):
             parse_proc_net("", 999, "tcp")
 
