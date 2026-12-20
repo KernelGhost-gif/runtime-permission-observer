@@ -1,11 +1,14 @@
 """Private local SQLite store with size/UTC-day rotation and retention."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
 import stat
+import tempfile
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,8 +22,9 @@ def default_db_path():
 
 class EventStore:
     def __init__(self, path=None, *, max_db_mb=128, retention_days=30):
-        if max_db_mb < 1 or retention_days < 1:
-            raise ValueError("database size and retention must be positive")
+        for name, value in (("max_db_mb", max_db_mb), ("retention_days", retention_days)):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
         self.path = Path(path).expanduser() if path else default_db_path()
         self.max_bytes = int(max_db_mb) * 1024 * 1024
         self.retention_days = int(retention_days)
@@ -32,8 +36,9 @@ class EventStore:
             raise ValueError("refusing symlink database path")
         if self.path.exists():
             info = self.path.stat()
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
-                raise PermissionError("database must be a regular file owned by current user")
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1):
+                raise PermissionError("database must be a singly linked regular file owned by current user")
         self._opened_day = datetime.now(timezone.utc).date()
         self.conn = self._connect()
         self._schema()
@@ -49,6 +54,9 @@ class EventStore:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA trusted_schema=OFF")
+        conn.execute("PRAGMA secure_delete=ON")
+        conn.execute("PRAGMA busy_timeout=20000")
         os.chmod(self.path, 0o600)
         return conn
 
@@ -93,7 +101,12 @@ class EventStore:
         self._schema()
         self.prune_archives()
 
+    def _ensure_open(self):
+        if self.conn is None:
+            raise RuntimeError("event store is closed")
+
     def add_many(self, events):
+        self._ensure_open()
         rows = []
         fields = ("timestamp_ns","pid","ppid","start_time_ticks","uid","gid","executable",
                   "executable_sha256","pid_namespace","operation","resource","result","collector",
@@ -106,11 +119,11 @@ class EventStore:
         if not rows:
             return 0
         self._rotate_if_needed()
-        self.conn.executemany("""INSERT INTO events
-          (timestamp_ns,pid,ppid,start_time_ticks,uid,gid,executable,executable_sha256,
-           pid_namespace,operation,resource,result,collector,confidence,details_json)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
-        self.conn.commit()
+        with self.conn:
+            self.conn.executemany("""INSERT INTO events
+              (timestamp_ns,pid,ppid,start_time_ticks,uid,gid,executable,executable_sha256,
+               pid_namespace,operation,resource,result,collector,confidence,details_json)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", rows)
         self._rotate_if_needed()
         return len(rows)
 
@@ -160,16 +173,21 @@ class EventStore:
         return records
 
     def query(self, *, pid=None, operation=None, since_ns=None, limit=1000):
-        if not 1 <= limit <= 1_000_000:
-            raise ValueError("limit must be between 1 and 1000000")
+        self._ensure_open()
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1_000_000:
+            raise ValueError("limit must be an integer between 1 and 1000000")
         clauses, params = [], []
         if pid is not None:
-            if pid < 0: raise ValueError("pid must be non-negative")
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid < 0:
+                raise ValueError("pid must be a non-negative integer")
             clauses.append("pid=?"); params.append(pid)
-        if operation:
-            if len(operation) > 128: raise ValueError("operation filter too long")
+        if operation is not None:
+            if not isinstance(operation, str) or not operation or len(operation) > 128:
+                raise ValueError("operation filter must be a non-empty string up to 128 characters")
             clauses.append("operation=?"); params.append(operation)
         if since_ns is not None:
+            if isinstance(since_ns, bool) or not isinstance(since_ns, int) or since_ns < 0:
+                raise ValueError("since_ns must be a non-negative integer")
             clauses.append("timestamp_ns>=?"); params.append(since_ns)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         sql = f"SELECT * FROM events{where} ORDER BY timestamp_ns DESC,id DESC LIMIT ?"
@@ -177,6 +195,7 @@ class EventStore:
         return [item[3] for item in records[:limit]]
 
     def count(self):
+        self._ensure_open()
         total = int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0])
         for archive in self._archive_paths():
             total += self._count_archive(archive)
@@ -193,6 +212,7 @@ class EventStore:
 
     def verify(self):
         """Run SQLite quick_check against the active database and retained archives."""
+        self._ensure_open()
         results = []
         sources = [(self.path, self.conn, False)]
         sources.extend((path, None, True) for path in self._archive_paths())
@@ -214,6 +234,7 @@ class EventStore:
         return {"ok": all(item["ok"] for item in results), "databases": results}
 
     def status(self):
+        self._ensure_open()
         mode = oct(stat.S_IMODE(self.path.stat().st_mode))
         archives = self._archive_paths()
         archive_bytes = sum(path.stat().st_size for path in archives)
@@ -223,6 +244,7 @@ class EventStore:
                 "rotation_max_bytes":self.max_bytes,"retention_days":self.retention_days}
 
     def prune_retention(self):
+        self._ensure_open()
         cutoff = time.time_ns() - self.retention_days * 86400 * 1_000_000_000
         cur = self.conn.execute("DELETE FROM events WHERE timestamp_ns < ?", (cutoff,))
         self.conn.commit()
@@ -244,6 +266,66 @@ class EventStore:
             except OSError:
                 pass
         return removed
+
+    def backup(self, destination):
+        """Create an atomic ZIP backup with a SQLite-consistent snapshot of every database."""
+        self._ensure_open()
+        target = Path(destination).expanduser()
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if target.is_symlink():
+            raise ValueError("refusing symlink backup destination")
+        if target.exists():
+            info = target.stat()
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                raise PermissionError("backup destination must be a singly linked regular file owned by current user")
+        archive_paths = self._archive_paths()
+        protected = {self.path.resolve(), *(path.resolve() for path in archive_paths)}
+        if target.resolve() in protected:
+            raise ValueError("backup destination must not overwrite the event database")
+        sources = [(self.path, self.conn, "active.sqlite3")]
+        sources.extend((path, None, f"archives/{path.name}") for path in archive_paths)
+        with tempfile.TemporaryDirectory(prefix=".rpo-backup-", dir=target.parent) as temp_name:
+            work = Path(temp_name)
+            manifest = {"format": "rpo-sqlite-backup", "version": 1,
+                        "created_utc": datetime.now(timezone.utc).isoformat(),
+                        "source_database": self.path.name, "files": []}
+            zip_path = work / "backup.zip"
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+                for index, (source_path, existing, archive_name) in enumerate(sources):
+                    snapshot = work / f"snapshot-{index}.sqlite3"
+                    destination_conn = sqlite3.connect(snapshot)
+                    source_conn = existing
+                    owned = source_conn is None
+                    try:
+                        if owned:
+                            uri = source_path.resolve().as_uri() + "?mode=ro"
+                            source_conn = sqlite3.connect(uri, uri=True, timeout=20)
+                        source_conn.backup(destination_conn, pages=256, sleep=0.01)
+                    finally:
+                        destination_conn.close()
+                        if owned and source_conn is not None:
+                            source_conn.close()
+                    digest = hashlib.sha256()
+                    with snapshot.open("rb") as stream:
+                        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    bundle.write(snapshot, archive_name)
+                    manifest["files"].append({"path": archive_name, "size": snapshot.stat().st_size,
+                                              "sha256": digest.hexdigest()})
+                manifest["event_count"] = self.count()
+                bundle.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
+            os.chmod(zip_path, 0o600)
+            with zip_path.open("rb") as stream:
+                os.fsync(stream.fileno())
+            os.replace(zip_path, target)
+            os.chmod(target, 0o600)
+            directory_fd = os.open(target.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        return {"path": str(target), "event_count": manifest["event_count"],
+                "database_count": len(manifest["files"]), "size_bytes": target.stat().st_size}
 
     def close(self):
         if self.conn is not None:

@@ -1,6 +1,7 @@
 import json
 import socket
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 
@@ -102,6 +103,12 @@ class CoreTests(unittest.TestCase):
                 store.add_many([Event.now(pid=8, operation="process.start")])
                 self.assertEqual(store.count(), 1)
                 self.assertEqual(store.query(pid=8)[0].operation, "process.start")
+                with self.assertRaises(ValueError):
+                    store.query(pid=True)
+                with self.assertRaises(ValueError):
+                    store.query(limit=True)
+                with self.assertRaises(ValueError):
+                    store.query(operation="")
                 self.assertEqual(store.status()["database_mode"], "0o600")
                 with self.assertRaises(ValueError):
                     store.query(limit=0)
@@ -121,10 +128,21 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(len(store.query(operation="file.open")), 100)
                 self.assertTrue(store.verify()["ok"])
                 self.assertGreaterEqual(store.status()["archive_count"], 1)
+                backup_path = Path(td) / "events-backup.zip"
+                backup = store.backup(backup_path)
+                self.assertEqual(backup["event_count"], 100)
+                self.assertEqual(backup["database_count"], 2)
+                self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
+                with zipfile.ZipFile(backup_path) as archive:
+                    manifest = json.loads(archive.read("manifest.json"))
+                    self.assertEqual(manifest["format"], "rpo-sqlite-backup")
+                    self.assertEqual(len(manifest["files"]), 2)
                 store.close()
                 store.close()
                 with self.assertRaises(RuntimeError):
                     store.__enter__()
+                with self.assertRaises(RuntimeError):
+                    store.count()
 
     def test_network_observer_validates_cache_limit(self):
         with self.assertRaises(ValueError):
