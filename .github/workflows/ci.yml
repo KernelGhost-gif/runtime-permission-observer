@@ -28,14 +28,14 @@ jobs:
       - run: rpo doctor --json
       - run: rpo backup /tmp/rpo-ci-backup.zip
       - run: test -s /tmp/rpo-ci-backup.zip
-      - run: rpo tree $ --json > /tmp/rpo-ci-tree.json
+      - run: rpo tree "${BASHPID}" --json > /tmp/rpo-ci-tree.json
       - run: python -c 'import json; data=json.load(open("/tmp/rpo-ci-tree.json")); assert len(data)==1'
       - run: rpo monitor --no-ebpf --no-network --duration 0.2 --db /tmp/rpo-ci-events.sqlite3 --max-db-mb 4 --retention-days 1
       - run: rpo verify --json --db /tmp/rpo-ci-events.sqlite3
       - run: rpo report --json --db /tmp/rpo-ci-events.sqlite3 > /tmp/rpo-ci-report.json
       - run: rpo export --format jsonl --db /tmp/rpo-ci-events.sqlite3 --output /tmp/rpo-ci-events.jsonl
       - run: test -f /tmp/rpo-ci-events.jsonl
-      - run: rpo timeline $ --db /tmp/rpo-ci-events.sqlite3
-      - run: rpo policy generate $ --db /tmp/rpo-ci-events.sqlite3 --output /tmp/rpo-ci-policy.json
-      - run: rpo manifest $ --db /tmp/rpo-ci-events.sqlite3 --output /tmp/rpo-ci-manifest.json
+      - run: rpo timeline "${BASHPID}" --db /tmp/rpo-ci-events.sqlite3
+      - run: rpo policy generate "${BASHPID}" --db /tmp/rpo-ci-events.sqlite3 --output /tmp/rpo-ci-policy.json
+      - run: rpo manifest "${BASHPID}" --db /tmp/rpo-ci-events.sqlite3 --output /tmp/rpo-ci-manifest.json
       - run: python -c 'import json; json.load(open("/tmp/rpo-ci-report.json")); json.load(open("/tmp/rpo-ci-policy.json")); json.load(open("/tmp/rpo-ci-manifest.json"))'
