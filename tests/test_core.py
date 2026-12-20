@@ -409,6 +409,20 @@ class CoreTests(unittest.TestCase):
                          ["mount", "openat", "openat2"])
         self.assertEqual(policy["manifest_template"]["observed_permissions"]["file_access"], [])
 
+    def test_fd_only_mutations_are_marked_unresolved_not_path_violations(self):
+        events = [
+            Event.now(pid=1, operation="file.truncate", resource="fd:7", result="success"),
+            Event.now(pid=1, operation="file.chmod", resource="fd:8", result="success"),
+        ]
+        manifest = {"version":1,"application":{},
+                    "declared_permissions":{"files":{
+                        "write":["/var/lib/*"], "metadata":["/etc/*"]}}}
+        report = compare_manifest(events, manifest)
+        self.assertEqual([item["kind"] for item in report["findings"]],
+                         ["unresolved_file_write_target", "unresolved_file_metadata_target"])
+        self.assertNotIn("undeclared_file_write", [item["kind"] for item in report["findings"]])
+        self.assertNotIn("undeclared_file_metadata_change", [item["kind"] for item in report["findings"]])
+
     def test_open_read_write_modes_require_both_manifest_permissions(self):
         import os
         item = Event.now(pid=34, operation="file.open", resource="/shared/state.db",

@@ -144,7 +144,9 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
             if isinstance(secondary, str) and secondary:
                 candidates.append(secondary)
             for candidate in candidates:
-                if candidate and not _matches(candidate, write_patterns):
+                if candidate.startswith("fd:"):
+                    findings.append(_finding("unresolved_file_write_target", event, candidate))
+                elif candidate and not _matches(candidate, write_patterns):
                     findings.append(_finding("undeclared_file_write", event, candidate))
         elif event.operation in metadata_operations and event.result in {"success", "observed"} and meta_patterns:
             candidates = [event.resource]
@@ -152,7 +154,9 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
             if isinstance(secondary, str) and secondary:
                 candidates.append(secondary)
             for candidate in candidates:
-                if candidate and not _matches(candidate, meta_patterns):
+                if candidate.startswith("fd:"):
+                    findings.append(_finding("unresolved_file_metadata_target", event, candidate))
+                elif candidate and not _matches(candidate, meta_patterns):
                     findings.append(_finding("undeclared_file_metadata_change", event, candidate))
         elif event.operation == "mount.change" and event.result in {"success", "observed"} and mounts and not _matches(event.resource, mounts):
             findings.append(_finding("undeclared_mount_target", event, event.resource))
