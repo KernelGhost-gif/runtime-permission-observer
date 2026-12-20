@@ -51,6 +51,20 @@ def _json(value):
     print(json.dumps(value, indent=2, sort_keys=True, default=str))
 
 
+def _tracepoint_available():
+    paths = (
+        "/sys/kernel/tracing/events/raw_syscalls/sys_enter/format",
+        "/sys/kernel/debug/tracing/events/raw_syscalls/sys_enter/format",
+    )
+    for candidate in paths:
+        try:
+            with open(candidate, "rb"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _write_private(path, content):
     """Atomically replace an owner-only output without following destination links."""
     target = Path(path).expanduser()
@@ -187,9 +201,7 @@ def main(argv=None):
                 "linux": sys.platform.startswith("linux"),
                 "procfs_present": Path("/proc").is_dir(),
                 "procfs_readable": os.access("/proc/self/status", os.R_OK),
-                "raw_syscalls_tracepoint": any(Path(p).exists() for p in (
-                    "/sys/kernel/tracing/events/raw_syscalls/sys_enter/format",
-                    "/sys/kernel/debug/tracing/events/raw_syscalls/sys_enter/format")),
+                "raw_syscalls_tracepoint": _tracepoint_available(),
                 "bcc_python": False,
                 "kernel_release": platform.release(),
                 "machine": platform.machine(),
