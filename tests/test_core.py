@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 
 from rpo.analysis import compare_manifest, summarize
+from rpo.collector import Monitor
+from rpo.ebpf import BPF_SOURCE
 from rpo.model import Event, redact_resource
 from rpo.policy import generate_policy
 from rpo.procfs import ProcessObserver, decode_proc_address, parse_stat, parse_status
@@ -70,6 +72,33 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(store.status()["database_mode"], "0o600")
                 with self.assertRaises(ValueError):
                     store.query(limit=0)
+
+    def test_rotated_events_remain_queryable(self):
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "events.sqlite3"
+            payload = "x" * 12_000
+            with EventStore(db, max_db_mb=1) as store:
+                batch = [Event.now(pid=i + 1, operation="file.open",
+                                   details={"payload": payload}) for i in range(100)]
+                store.add_many(batch)
+                self.assertTrue(list(Path(td).glob("events-*.sqlite3")))
+                self.assertEqual(store.count(), 100)
+                self.assertEqual(len(store.query(limit=100)), 100)
+                self.assertEqual(len(store.query(pid=42)), 1)
+                self.assertEqual(len(store.query(operation="file.open")), 100)
+
+    def test_monitor_rejects_non_finite_timing(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.assertRaises(ValueError):
+                Monitor(None, interval=value, use_ebpf=False)
+            with self.assertRaises(ValueError):
+                Monitor(None, network_interval=value, use_ebpf=False)
+        monitor = Monitor(None, use_ebpf=False)
+        with self.assertRaises(ValueError):
+            monitor.run(duration=float("nan"))
+
+    def test_openat2_path_is_captured(self):
+        self.assertIn("if (id == __NR_openat2) bpf_probe_read_user_str", BPF_SOURCE)
 
     def test_analysis_and_review_policy(self):
         events = [

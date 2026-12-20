@@ -62,6 +62,9 @@ TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
 #ifdef __NR_openat
  if (id == __NR_openat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
 #endif
+#ifdef __NR_openat2
+ if (id == __NR_openat2) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
 #ifdef __NR_execve
  if (id == __NR_execve) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
 #endif

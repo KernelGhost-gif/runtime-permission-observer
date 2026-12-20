@@ -1,5 +1,6 @@
 """Orchestrates procfs observation and bounded, asynchronous eBPF ingestion."""
 from __future__ import annotations
+import math
 import queue
 import threading
 
@@ -9,8 +10,9 @@ from .procfs import ProcessObserver, NetworkObserver
 class Monitor:
     def __init__(self, store, *, interval=1.0, network_interval=5.0, use_ebpf=True,
                  redact=True, use_network=True, ebpf_queue_size=8192):
-        if interval < 0.1 or network_interval < interval:
-            raise ValueError("interval must be >=0.1s and network_interval >= interval")
+        if (not math.isfinite(interval) or not math.isfinite(network_interval)
+                or interval < 0.1 or network_interval < interval):
+            raise ValueError("intervals must be finite; interval must be >=0.1s and network_interval >= interval")
         if ebpf_queue_size < 1:
             raise ValueError("ebpf_queue_size must be positive")
         self.store, self.interval, self.network_interval = store, interval, network_interval
@@ -90,6 +92,8 @@ class Monitor:
 
     def run(self, *, duration=None):
         import time
+        if duration is not None and (not math.isfinite(duration) or duration <= 0):
+            raise ValueError("duration must be a finite positive number")
         start = time.monotonic()
         next_net = 0.0
         try:

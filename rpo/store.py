@@ -114,6 +114,51 @@ class EventStore:
         self._rotate_if_needed()
         return len(rows)
 
+    def _archive_paths(self):
+        """Return retained, owner-controlled rotation archives in stable order."""
+        current = self.path.resolve()
+        archives = []
+        for candidate in self.path.parent.glob("events-*.sqlite3"):
+            try:
+                if candidate.is_symlink() or candidate.resolve() == current:
+                    continue
+                info = candidate.stat()
+                if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid():
+                    archives.append(candidate)
+            except OSError:
+                continue
+        return sorted(archives)
+
+    @staticmethod
+    def _event_from_row(row):
+        return Event(timestamp_ns=row["timestamp_ns"], pid=row["pid"], ppid=row["ppid"],
+            start_time_ticks=row["start_time_ticks"], uid=row["uid"], gid=row["gid"],
+            executable=row["executable"], executable_sha256=row["executable_sha256"],
+            pid_namespace=row["pid_namespace"], operation=row["operation"], resource=row["resource"],
+            result=row["result"], collector=row["collector"], confidence=row["confidence"],
+            details=json.loads(row["details_json"]))
+
+    def _read_sources(self, sql, params):
+        """Read the active database and archives without mutating closed archives."""
+        records = []
+        sources = [(self.conn, None)]
+        sources.extend((None, path) for path in self._archive_paths())
+        for source_index, (connection, archive) in enumerate(sources):
+            owned = connection is None
+            if owned:
+                uri = archive.resolve().as_uri() + "?mode=ro"
+                connection = sqlite3.connect(uri, uri=True, timeout=20)
+                connection.row_factory = sqlite3.Row
+            try:
+                for row in connection.execute(sql, params):
+                    records.append((int(row["timestamp_ns"]), int(row["id"]), source_index,
+                                    self._event_from_row(row)))
+            finally:
+                if owned:
+                    connection.close()
+        records.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        return records
+
     def query(self, *, pid=None, operation=None, since_ns=None, limit=1000):
         if not 1 <= limit <= 1_000_000:
             raise ValueError("limit must be between 1 and 1000000")
@@ -127,16 +172,24 @@ class EventStore:
         if since_ns is not None:
             clauses.append("timestamp_ns>=?"); params.append(since_ns)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
-        rows = self.conn.execute(f"SELECT * FROM events{where} ORDER BY timestamp_ns DESC,id DESC LIMIT ?", (*params,limit))
-        return [Event(timestamp_ns=r["timestamp_ns"], pid=r["pid"], ppid=r["ppid"],
-            start_time_ticks=r["start_time_ticks"], uid=r["uid"], gid=r["gid"],
-            executable=r["executable"], executable_sha256=r["executable_sha256"],
-            pid_namespace=r["pid_namespace"], operation=r["operation"], resource=r["resource"],
-            result=r["result"], collector=r["collector"], confidence=r["confidence"],
-            details=json.loads(r["details_json"])) for r in rows]
+        sql = f"SELECT * FROM events{where} ORDER BY timestamp_ns DESC,id DESC LIMIT ?"
+        records = self._read_sources(sql, (*params, limit))
+        return [item[3] for item in records[:limit]]
 
     def count(self):
-        return int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0])
+        return sum(int(row[0]) for row in self._read_sources(
+            "SELECT count(*) AS timestamp_ns, 0 AS id FROM events", ())[:]) if False else (
+                int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0]) +
+                sum(self._count_archive(path) for path in self._archive_paths()))
+
+    @staticmethod
+    def _count_archive(path):
+        uri = path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(uri, uri=True, timeout=20)
+        try:
+            return int(connection.execute("SELECT count(*) FROM events").fetchone()[0])
+        finally:
+            connection.close()
 
     def status(self):
         mode = oct(stat.S_IMODE(self.path.stat().st_mode))
@@ -153,7 +206,7 @@ class EventStore:
     def prune_archives(self):
         cutoff = time.time() - self.retention_days * 86400
         removed = 0
-        for archive in self.path.parent.glob("events-*.sqlite3"):
+        for archive in self._archive_paths():
             try:
                 if archive.stat().st_mtime < cutoff:
                     archive.unlink(); removed += 1
