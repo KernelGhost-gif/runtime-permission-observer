@@ -86,6 +86,12 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(len(store.query(limit=100)), 100)
                 self.assertEqual(len(store.query(pid=42)), 1)
                 self.assertEqual(len(store.query(operation="file.open")), 100)
+                self.assertTrue(store.verify()["ok"])
+                self.assertGreaterEqual(store.status()["archive_count"], 1)
+                store.close()
+                store.close()
+                with self.assertRaises(RuntimeError):
+                    store.__enter__()
 
     def test_monitor_rejects_non_finite_timing(self):
         for value in (float("nan"), float("inf"), float("-inf")):

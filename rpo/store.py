@@ -191,10 +191,35 @@ class EventStore:
         finally:
             connection.close()
 
+    def verify(self):
+        """Run SQLite quick_check against the active database and retained archives."""
+        results = []
+        sources = [(self.path, self.conn, False)]
+        sources.extend((path, None, True) for path in self._archive_paths())
+        for path, existing, readonly in sources:
+            connection = existing
+            try:
+                if connection is None:
+                    uri = path.resolve().as_uri() + ("?mode=ro" if readonly else "")
+                    connection = sqlite3.connect(uri, uri=readonly, timeout=20)
+                details = [str(row[0]) for row in connection.execute("PRAGMA quick_check")]
+                ok = bool(details) and details == ["ok"]
+                results.append({"path": str(path), "ok": ok, "details": details})
+            except (OSError, sqlite3.DatabaseError) as exc:
+                results.append({"path": str(path), "ok": False,
+                                "details": [f"{type(exc).__name__}: {exc}"]})
+            finally:
+                if existing is None and connection is not None:
+                    connection.close()
+        return {"ok": all(item["ok"] for item in results), "databases": results}
+
     def status(self):
         mode = oct(stat.S_IMODE(self.path.stat().st_mode))
+        archives = self._archive_paths()
+        archive_bytes = sum(path.stat().st_size for path in archives)
         return {"database":str(self.path),"events":self.count(),"database_mode":mode,
                 "directory_mode":oct(stat.S_IMODE(self.path.parent.stat().st_mode)),
+                "archive_count":len(archives),"archive_bytes":archive_bytes,
                 "rotation_max_bytes":self.max_bytes,"retention_days":self.retention_days}
 
     def prune_retention(self):
@@ -209,7 +234,13 @@ class EventStore:
         for archive in self._archive_paths():
             try:
                 if archive.stat().st_mtime < cutoff:
-                    archive.unlink(); removed += 1
+                    archive.unlink()
+                    for suffix in ("-wal", "-shm"):
+                        try:
+                            Path(str(archive) + suffix).unlink()
+                        except FileNotFoundError:
+                            pass
+                    removed += 1
             except OSError:
                 pass
         return removed
@@ -220,6 +251,8 @@ class EventStore:
             self.conn = None
 
     def __enter__(self):
+        if self.conn is None:
+            raise RuntimeError("event store is already closed")
         return self
 
     def __exit__(self, *exc):
