@@ -498,12 +498,16 @@ class CoreTests(unittest.TestCase):
             Event.now(pid=7, operation="capability.change", result="observed", details={"gained_bits":"0x0"}),
             Event.now(pid=8, operation="kernel.module", result="error:-1", details={"syscall":"init_module"}),
             Event.now(pid=9, operation="file.xattr", result="success", details={"syscall":"setxattr"}),
+            Event.now(pid=10, operation="identity.set", result="success", details={"syscall":"setresuid"}),
+            Event.now(pid=11, operation="security.seccomp", result="success", details={"syscall":"seccomp"}),
+            Event.now(pid=12, operation="security.landlock", result="success", details={"syscall":"landlock_restrict_self"}),
+            Event.now(pid=13, operation="process.root.change", result="success", details={"syscall":"chroot"}),
         ]
         summary = summarize(events)
-        self.assertEqual(len(summary["security_signals"]), 7)
+        self.assertEqual(len(summary["security_signals"]), 11)
         self.assertEqual(summary["security_signal_counts"]["critical"], 1)
-        self.assertEqual(summary["security_signal_counts"]["high"], 4)
-        self.assertEqual(summary["security_signal_counts"]["medium"], 2)
+        self.assertEqual(summary["security_signal_counts"]["high"], 7)
+        self.assertEqual(summary["security_signal_counts"]["medium"], 3)
         timestamps = [item["timestamp_ns"] for item in summary["security_signals"]]
         self.assertEqual(timestamps, sorted(timestamps))
 
