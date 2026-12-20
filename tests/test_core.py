@@ -68,6 +68,8 @@ class CoreTests(unittest.TestCase):
             self.assertTrue(process_identity_matches(processes[0], td))
             (base / "stat").write_text(stat_line(ticks=901))
             self.assertFalse(process_identity_matches(processes[0], td))
+            # Restore the original identity before exercising credential-change detection.
+            (base / "stat").write_text(stat_line(ticks=900))
             (base / "status").write_text("Uid:\t1000\t1001\nGid:\t1000\t1000\nCapEff:\t3\nNoNewPrivs:\t0\n")
             events, _ = observer.poll()
             self.assertIn("identity.change", [e.operation for e in events])
