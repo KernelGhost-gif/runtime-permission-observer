@@ -4,22 +4,87 @@
   "title": "RPO normalized event",
   "type": "object",
   "additionalProperties": false,
-  "required": ["timestamp_ns", "pid", "ppid", "start_time_ticks", "uid", "gid", "executable", "executable_sha256", "pid_namespace", "operation", "resource", "result", "collector", "confidence", "details"],
+  "required": [
+    "timestamp_ns",
+    "pid",
+    "ppid",
+    "start_time_ticks",
+    "uid",
+    "gid",
+    "executable",
+    "executable_sha256",
+    "pid_namespace",
+    "operation",
+    "resource",
+    "result",
+    "collector",
+    "confidence",
+    "details"
+  ],
   "properties": {
-    "timestamp_ns": {"type": "integer", "minimum": 1},
-    "pid": {"type": "integer", "minimum": 0},
-    "ppid": {"type": "integer", "minimum": 0},
-    "start_time_ticks": {"type": "integer", "minimum": 0},
-    "uid": {"type": "integer", "minimum": -1},
-    "gid": {"type": "integer", "minimum": -1},
-    "executable": {"type": "string", "maxLength": 4096},
-    "executable_sha256": {"type": "string", "maxLength": 256},
-    "pid_namespace": {"type": "string", "maxLength": 4096},
-    "operation": {"type": "string", "minLength": 1, "maxLength": 128},
-    "resource": {"type": "string", "maxLength": 4096},
-    "result": {"type": "string", "maxLength": 4096},
-    "collector": {"type": "string", "minLength": 1, "maxLength": 128},
-    "confidence": {"enum": ["low", "medium", "high"]},
-    "details": {"type": "object"}
+    "timestamp_ns": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "pid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ppid": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "start_time_ticks": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "uid": {
+      "type": "integer",
+      "minimum": -1
+    },
+    "gid": {
+      "type": "integer",
+      "minimum": -1
+    },
+    "executable": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "executable_sha256": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "pid_namespace": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "operation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "resource": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "result": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "collector": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "confidence": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "details": {
+      "type": "object"
+    }
   }
 }
