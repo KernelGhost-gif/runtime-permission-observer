@@ -168,7 +168,7 @@ class CoreTests(unittest.TestCase):
         ]
         policy = generate_policy(events, pid=18)
         allow = policy["seccomp_suggestion"]["syscalls"][0]["names"]
-        self.assertEqual(allow, ["openat"])
+        self.assertEqual(allow, ["openat", "openat2"])
         self.assertEqual(policy["manifest_template"]["observed_permissions"]["syscalls"],
                          ["mount", "openat", "openat2"])
         self.assertEqual(policy["manifest_template"]["observed_permissions"]["file_access"], [])
