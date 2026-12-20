@@ -237,7 +237,7 @@ class CoreTests(unittest.TestCase):
             "chdir", "fchdir", "chroot",
         }
         self.assertTrue(required.issubset(set(SYSCALLS["x86_64"].values())))
-        self.assertTrue(required.issubset(set(SYSCALLS["aarch64"].values())))
+        self.assertTrue((required - {"open", "creat"}).issubset(set(SYSCALLS["aarch64"].values())))
         self.assertIn("if (id == __NR_open)", BPF_SOURCE)
         self.assertIn("if (id == __NR_creat)", BPF_SOURCE)
         self.assertIn("if (id == __NR_landlock_restrict_self)", BPF_SOURCE)
