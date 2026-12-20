@@ -10,8 +10,9 @@ from rpo.collector import Monitor
 from rpo.ebpf import BPF_SOURCE, SYSCALLS
 from rpo.model import Event, redact_resource
 from rpo.policy import generate_policy
-from rpo.procfs import (ProcessObserver, decode_proc_address, parse_stat, parse_status,
-                         process_identity_matches, sha256_executable, snapshot_process)
+from rpo.procfs import (NetworkObserver, ProcessObserver, decode_proc_address, parse_proc_net,
+                         parse_stat, parse_status, process_identity_matches, sha256_executable,
+                         snapshot_process)
 from rpo.store import EventStore
 
 
@@ -58,6 +59,18 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(status["cap_eff"], 5)
         self.assertTrue(status["no_new_privs"])
         self.assertEqual(decode_proc_address("0100007F", socket.AF_INET), "127.0.0.1")
+        for invalid in ("", "abc", "zz00007F", "0000000000000000"):
+            with self.assertRaises(ValueError):
+                decode_proc_address(invalid, socket.AF_INET)
+        with self.assertRaises(ValueError):
+            decode_proc_address("0100007F", 999)
+        with self.assertRaises(ValueError):
+            parse_stat("not-a-proc-stat")
+        self.assertIsNone(snapshot_process(0))
+        self.assertIsNone(snapshot_process(-2))
+        self.assertEqual(sha256_executable(120, td, max_bytes=0), "")
+        with self.assertRaises(ValueError):
+            parse_proc_net("", 999, "tcp")
 
     def test_process_observer_lifecycle(self):
         with tempfile.TemporaryDirectory() as td:
@@ -78,6 +91,9 @@ class CoreTests(unittest.TestCase):
             events, _ = observer.poll()
             self.assertIn("identity.change", [e.operation for e in events])
             self.assertIn("capability.change", [e.operation for e in events])
+            (base / "stat").write_text(stat_line().replace(" S ", " T "))
+            events, _ = observer.poll()
+            self.assertIn("process.state", [e.operation for e in events])
 
     def test_store_query_and_safe_mode(self):
         with tempfile.TemporaryDirectory() as td:
@@ -109,6 +125,21 @@ class CoreTests(unittest.TestCase):
                 store.close()
                 with self.assertRaises(RuntimeError):
                     store.__enter__()
+
+    def test_network_observer_validates_cache_limit(self):
+        with self.assertRaises(ValueError):
+            NetworkObserver(max_seen=0)
+        with self.assertRaises(ValueError):
+            NetworkObserver(max_seen=True)
+
+    def test_proc_net_parser_filters_bad_ports_and_states(self):
+        header = "sl local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode"
+        good = "0: 0100007F:1234 08080808:0050 01 0:0 00:0 0 1000 0 12345"
+        bad_state = "1: 0100007F:1234 08080808:0050 02 0:0 00:0 0 1000 0 12346"
+        bad_port = "2: 0100007F:1234 08080808:0000 01 0:0 00:0 0 1000 0 12347"
+        parsed = parse_proc_net("\n".join([header, good, bad_state, bad_port]), socket.AF_INET, "tcp")
+        self.assertEqual(list(parsed), [12345])
+        self.assertEqual(parsed[12345]["remote_port"], 80)
 
     def test_monitor_rejects_non_finite_timing(self):
         for value in (float("nan"), float("inf"), float("-inf")):

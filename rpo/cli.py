@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import os
+import sqlite3
 import stat
 import sys
 import time
@@ -205,6 +206,6 @@ def main(argv=None):
                     print(f"Exported {len(events)} events to {args.output}")
                 else: sys.stdout.write(rendered)
         return 0
-    except (OSError, ValueError, PermissionError, json.JSONDecodeError, __import__("sqlite3").Error) as exc:
+    except (OSError, ValueError, PermissionError, json.JSONDecodeError, sqlite3.Error) as exc:
         print(f"rpo: error: {exc}",file=sys.stderr)
         return 2

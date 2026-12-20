@@ -6,7 +6,6 @@ import hashlib
 import os
 import re
 import socket
-import struct
 import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass
@@ -42,8 +41,8 @@ class ProcessInfo:
 def parse_stat(raw: str) -> dict[str, int | str]:
     """Parse /proc/PID/stat without assuming comm contains no spaces or ')' characters."""
     close = raw.rfind(")")
-    if close < 0:
-        raise ValueError("malformed /proc stat: missing comm terminator")
+    if close < 0 or "(" not in raw:
+        raise ValueError("malformed /proc stat: missing comm delimiters")
     prefix = raw[: raw.find("(")].strip()
     try:
         pid = int(prefix)
@@ -53,7 +52,10 @@ def parse_stat(raw: str) -> dict[str, int | str]:
     if len(fields) < 20:
         raise ValueError("malformed /proc stat: too few fields")
     try:
-        return {"pid": pid, "state": fields[0], "ppid": int(fields[1]), "start_time_ticks": int(fields[19])}
+        ppid, start_time_ticks = int(fields[1]), int(fields[19])
+        if pid <= 0 or ppid < 0 or start_time_ticks < 0 or len(fields[0]) != 1:
+            raise ValueError("malformed /proc stat: invalid identity or state")
+        return {"pid": pid, "state": fields[0], "ppid": ppid, "start_time_ticks": start_time_ticks}
     except (ValueError, IndexError) as exc:
         raise ValueError("malformed /proc stat: invalid numeric field") from exc
 
@@ -80,9 +82,14 @@ def parse_status(raw: str) -> dict[str, int | bool]:
 
 
 def _read_start_time(pid: int, proc_root: str = "/proc") -> int | None:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
     try:
         raw = Path(proc_root, str(pid), "stat").read_text(encoding="utf-8", errors="replace")
-        return int(parse_stat(raw)["start_time_ticks"])
+        parsed = parse_stat(raw)
+        if parsed["pid"] != pid:
+            return None
+        return int(parsed["start_time_ticks"])
     except (OSError, ValueError, KeyError):
         return None
 
@@ -95,6 +102,9 @@ def process_identity_matches(info: ProcessInfo, proc_root: str = "/proc") -> boo
 def sha256_executable(pid: int, proc_root: str = "/proc", max_bytes: int = 128 * 1024 * 1024,
                       *, expected_start_time_ticks: int | None = None) -> str:
     """Hash /proc/PID/exe only while the PID's kernel start-time identity remains stable."""
+    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+            or isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0):
+        return ""
     path = os.path.join(proc_root, str(pid), "exe")
     digest = hashlib.sha256()
     start_before = _read_start_time(pid, proc_root)
@@ -117,6 +127,8 @@ def sha256_executable(pid: int, proc_root: str = "/proc", max_bytes: int = 128 *
 
 
 def snapshot_process(pid: int, proc_root: str = "/proc", *, hash_executable: bool = True) -> ProcessInfo | None:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
     base = os.path.join(proc_root, str(pid))
     try:
         stat = parse_stat(Path(base, "stat").read_text(encoding="utf-8", errors="replace"))
@@ -128,7 +140,8 @@ def snapshot_process(pid: int, proc_root: str = "/proc", *, hash_executable: boo
             executable = executable.removesuffix(" (deleted)")
         # Re-read stat to reject a PID reused while its metadata was being collected.
         verify = parse_stat(Path(base, "stat").read_text(encoding="utf-8", errors="replace"))
-        if stat["start_time_ticks"] != verify["start_time_ticks"]:
+        if (stat["pid"] != pid or verify["pid"] != pid
+                or stat["start_time_ticks"] != verify["start_time_ticks"]):
             return None
         digest = sha256_executable(pid, proc_root,
                                     expected_start_time_ticks=int(stat["start_time_ticks"])) if hash_executable else ""
@@ -199,7 +212,12 @@ class ProcessObserver:
                     "net_namespace": info.net_namespace, "limitations": "short-lived processes may be missed",
                 }))
                 self.first_seen_ns[(pid, info.start_time_ticks)] = now
-            elif (previous.uid, previous.euid, previous.gid, previous.egid) != (info.uid, info.euid, info.gid, info.egid):
+            elif previous.state != info.state:
+                events.append(_event_for_process(info, "process.state", info.executable, {
+                    "before": previous.state, "after": info.state,
+                    "observation": "state_changed_between_proc_scans",
+                }))
+            if previous is not None and previous.start_time_ticks == info.start_time_ticks and (previous.uid, previous.euid, previous.gid, previous.egid) != (info.uid, info.euid, info.gid, info.egid):
                 events.append(_event_for_process(info, "identity.change", info.executable, {
                     "before": {"uid": previous.uid, "euid": previous.euid, "gid": previous.gid, "egid": previous.egid},
                     "after": {"uid": info.uid, "euid": info.euid, "gid": info.gid, "egid": info.egid},
@@ -229,7 +247,13 @@ class ProcessObserver:
 
 
 def decode_proc_address(encoded: str, family: int) -> str:
-    raw = bytes.fromhex(encoded)
+    expected = 8 if family == socket.AF_INET else 32 if family == socket.AF_INET6 else 0
+    if not expected or not isinstance(encoded, str) or len(encoded) != expected:
+        raise ValueError("invalid procfs address encoding")
+    try:
+        raw = bytes.fromhex(encoded)
+    except ValueError as exc:
+        raise ValueError("invalid procfs address encoding") from exc
     if family == socket.AF_INET:
         if len(raw) != 4:
             raise ValueError("invalid IPv4 address width")
@@ -245,6 +269,8 @@ def decode_proc_address(encoded: str, family: int) -> str:
 
 def parse_proc_net(raw: str, family: int, transport: str) -> dict[int, dict[str, str | int]]:
     """Map socket inode to remote endpoint, keeping only established/connected peers."""
+    if family not in {socket.AF_INET, socket.AF_INET6} or transport not in {"tcp", "udp"}:
+        raise ValueError("unsupported procfs socket family or transport")
     sockets: dict[int, dict[str, str | int]] = {}
     for line in raw.splitlines()[1:]:
         fields = line.split()
@@ -256,9 +282,11 @@ def parse_proc_net(raw: str, family: int, transport: str) -> dict[int, dict[str,
             inode = int(inode_raw)
             remote_address = decode_proc_address(address_hex, family)
             remote_port = int(port_hex, 16)
+            if inode <= 0 or not 1 <= remote_port <= 65535:
+                continue
             if transport == "tcp" and state != "01":
                 continue
-            if remote_port == 0 or remote_address in {"0.0.0.0", "::"}:
+            if remote_address in {"0.0.0.0", "::"}:
                 continue
         except (ValueError, IndexError):
             continue
@@ -269,8 +297,11 @@ def parse_proc_net(raw: str, family: int, transport: str) -> dict[int, dict[str,
 class NetworkObserver:
     """Associate visible socket inodes with processes; transient sockets can be missed."""
 
-    def __init__(self, proc_root: str = "/proc") -> None:
+    def __init__(self, proc_root: str = "/proc", *, max_seen: int = 100_000) -> None:
+        if isinstance(max_seen, bool) or not isinstance(max_seen, int) or max_seen < 1:
+            raise ValueError("max_seen must be a positive integer")
         self.proc_root = proc_root
+        self.max_seen = max_seen
         self.seen: OrderedDict[tuple[int, int, int, str, int], None] = OrderedDict()
 
     def poll(self, processes: Iterable[ProcessInfo]) -> list[Event]:
@@ -321,7 +352,7 @@ class NetworkObserver:
                     self.seen.move_to_end(key)
                     continue
                 self.seen[key] = None
-                remote = f"{address}:{port}"
+                remote = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
                 events.append(Event.now(
                     pid=process.pid, ppid=process.ppid, start_time_ticks=process.start_time_ticks,
                     uid=process.euid, gid=process.egid, executable=process.executable,
@@ -333,8 +364,9 @@ class NetworkObserver:
                              "observation": "socket_table_and_process_fd_correlation",
                              "limitations": "short-lived and failed connection attempts are not visible here"},
                 ))
-        if len(self.seen) > 100_000:
+        if len(self.seen) > self.max_seen:
             # Evict the oldest observations deterministically; old peers may be reported again.
-            for _ in range(len(self.seen) - 50_000):
+            target = max(1, self.max_seen // 2)
+            for _ in range(len(self.seen) - target):
                 self.seen.popitem(last=False)
         return events
