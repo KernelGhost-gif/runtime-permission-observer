@@ -277,6 +277,14 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(tree[0]["pid"], 444)
         self.assertEqual(tree[0]["children"], [])
 
+    def test_ebpf_large_record_uses_map_backed_scratch_not_stack_local(self):
+        self.assertIn("BPF_PERCPU_ARRAY(scratch, struct entry_t, 1)", BPF_SOURCE)
+        self.assertIn("struct entry_t *e = scratch.lookup(&zero)", BPF_SOURCE)
+        self.assertIn("__builtin_memset(e, 0, sizeof(*e))", BPF_SOURCE)
+        self.assertIn("inflight.update(&key, e)", BPF_SOURCE)
+        self.assertNotIn("struct entry_t e = {}", BPF_SOURCE)
+        self.assertIn("events.perf_submit(args, found, sizeof(*found))", BPF_SOURCE)
+
     def test_expanded_syscall_maps_and_perf_struct_layout(self):
         expected = {
             "unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat",
