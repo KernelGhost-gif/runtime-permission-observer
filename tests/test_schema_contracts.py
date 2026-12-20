@@ -67,12 +67,13 @@ class SchemaContractTests(unittest.TestCase):
         self.assertEqual(properties["result"]["maxLength"], 128)
 
     def test_schema_files_are_valid_json_documents(self):
-        for name in ("event.schema.json", "backup.schema.json", "manifest.schema.json",
-                     "manifest.example.json"):
+        for name in ("event.schema.json", "backup.schema.json", "manifest.schema.json"):
             with self.subTest(name=name):
                 value = load_json(name)
                 self.assertIsInstance(value, dict)
                 self.assertEqual(value.get("$schema"), "https://json-schema.org/draft/2020-12/schema")
+        example = load_json("manifest.example.json")
+        self.assertEqual(example["$schema"], load_json("manifest.schema.json")["$id"])
 
 
 if __name__ == "__main__":
