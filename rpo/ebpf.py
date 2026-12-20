@@ -15,7 +15,7 @@ BPF_SOURCE = r"""
 #include <linux/sched.h>
 #include <linux/unistd.h>
 #include <asm/unistd.h>
-struct entry_t { u64 ts; u64 pid_tgid; u32 uid; s64 ret; u64 id; u64 arg0; u64 arg1; u64 arg2; char path[256]; };
+struct entry_t { u64 ts; u64 pid_tgid; u32 uid; s64 ret; u64 id; u64 arg0; u64 arg1; u64 arg2; char path[256]; char path2[256]; };
 BPF_LRU_HASH(inflight, u64, struct entry_t, 8192);
 BPF_PERF_OUTPUT(events);
 static __always_inline int tracked(long id) {
@@ -58,6 +58,102 @@ static __always_inline int tracked(long id) {
 #ifdef __NR_capset
  if (id == __NR_capset) return 1;
 #endif
+#ifdef __NR_unlink
+ if (id == __NR_unlink) return 1;
+#endif
+#ifdef __NR_unlinkat
+ if (id == __NR_unlinkat) return 1;
+#endif
+#ifdef __NR_rename
+ if (id == __NR_rename) return 1;
+#endif
+#ifdef __NR_renameat
+ if (id == __NR_renameat) return 1;
+#endif
+#ifdef __NR_renameat2
+ if (id == __NR_renameat2) return 1;
+#endif
+#ifdef __NR_mkdir
+ if (id == __NR_mkdir) return 1;
+#endif
+#ifdef __NR_mkdirat
+ if (id == __NR_mkdirat) return 1;
+#endif
+#ifdef __NR_rmdir
+ if (id == __NR_rmdir) return 1;
+#endif
+#ifdef __NR_link
+ if (id == __NR_link) return 1;
+#endif
+#ifdef __NR_linkat
+ if (id == __NR_linkat) return 1;
+#endif
+#ifdef __NR_symlink
+ if (id == __NR_symlink) return 1;
+#endif
+#ifdef __NR_symlinkat
+ if (id == __NR_symlinkat) return 1;
+#endif
+#ifdef __NR_truncate
+ if (id == __NR_truncate) return 1;
+#endif
+#ifdef __NR_ftruncate
+ if (id == __NR_ftruncate) return 1;
+#endif
+#ifdef __NR_mknod
+ if (id == __NR_mknod) return 1;
+#endif
+#ifdef __NR_mknodat
+ if (id == __NR_mknodat) return 1;
+#endif
+#ifdef __NR_setxattr
+ if (id == __NR_setxattr) return 1;
+#endif
+#ifdef __NR_lsetxattr
+ if (id == __NR_lsetxattr) return 1;
+#endif
+#ifdef __NR_fsetxattr
+ if (id == __NR_fsetxattr) return 1;
+#endif
+#ifdef __NR_removexattr
+ if (id == __NR_removexattr) return 1;
+#endif
+#ifdef __NR_lremovexattr
+ if (id == __NR_lremovexattr) return 1;
+#endif
+#ifdef __NR_fremovexattr
+ if (id == __NR_fremovexattr) return 1;
+#endif
+#ifdef __NR_mount
+ if (id == __NR_mount) return 1;
+#endif
+#ifdef __NR_umount2
+ if (id == __NR_umount2) return 1;
+#endif
+#ifdef __NR_pivot_root
+ if (id == __NR_pivot_root) return 1;
+#endif
+#ifdef __NR_setns
+ if (id == __NR_setns) return 1;
+#endif
+#ifdef __NR_unshare
+ if (id == __NR_unshare) return 1;
+#endif
+#ifdef __NR_ptrace
+ if (id == __NR_ptrace) return 1;
+#endif
+#ifdef __NR_bpf
+ if (id == __NR_bpf) return 1;
+#endif
+#ifdef __NR_init_module
+ if (id == __NR_init_module) return 1;
+#endif
+#ifdef __NR_finit_module
+ if (id == __NR_finit_module) return 1;
+#endif
+#ifdef __NR_delete_module
+ if (id == __NR_delete_module) return 1;
+#endif
  return 0;
 }
 TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
@@ -92,6 +188,72 @@ TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
 #ifdef __NR_fchownat
  if (id == __NR_fchownat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
 #endif
+#ifdef __NR_unlink
+ if (id == __NR_unlink) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_unlinkat
+ if (id == __NR_unlinkat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
+#ifdef __NR_rename
+ if (id == __NR_rename) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[1]); }
+#endif
+#ifdef __NR_renameat
+ if (id == __NR_renameat) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[3]); }
+#endif
+#ifdef __NR_renameat2
+ if (id == __NR_renameat2) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[3]); }
+#endif
+#ifdef __NR_mkdir
+ if (id == __NR_mkdir) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_mkdirat
+ if (id == __NR_mkdirat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
+#ifdef __NR_rmdir
+ if (id == __NR_rmdir) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_link
+ if (id == __NR_link) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[1]); }
+#endif
+#ifdef __NR_linkat
+ if (id == __NR_linkat) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[3]); }
+#endif
+#ifdef __NR_symlink
+ if (id == __NR_symlink) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
+#ifdef __NR_symlinkat
+ if (id == __NR_symlinkat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[2]);
+#endif
+#ifdef __NR_truncate
+ if (id == __NR_truncate) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_mknod
+ if (id == __NR_mknod) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_mknodat
+ if (id == __NR_mknodat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
+#endif
+#ifdef __NR_setxattr
+ if (id == __NR_setxattr) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_lsetxattr
+ if (id == __NR_lsetxattr) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_removexattr
+ if (id == __NR_removexattr) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_lremovexattr
+ if (id == __NR_lremovexattr) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_mount
+ if (id == __NR_mount) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[1]); }
+#endif
+#ifdef __NR_umount2
+ if (id == __NR_umount2) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_pivot_root
+ if (id == __NR_pivot_root) { bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e.path2, sizeof(e.path2), (void *)args->args[1]); }
+#endif
  inflight.update(&key, &e); return 0;
 }
 TRACEPOINT_PROBE(raw_syscalls, sys_exit) {
@@ -101,14 +263,33 @@ TRACEPOINT_PROBE(raw_syscalls, sys_exit) {
 """
 
 SYSCALLS = {
- "x86_64": {257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect", 90:"chmod", 91:"fchmod", 268:"fchmodat", 452:"fchmodat2", 92:"chown", 93:"fchown", 260:"fchownat", 126:"capset"},
- "aarch64": {56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect", 53:"fchmodat", 452:"fchmodat2", 52:"fchmod", 55:"fchown", 54:"fchownat", 91:"capset"},
+ "x86_64": {
+  257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect",
+  90:"chmod", 91:"fchmod", 268:"fchmodat", 452:"fchmodat2",
+  92:"chown", 93:"fchown", 260:"fchownat", 126:"capset",
+  87:"unlink", 263:"unlinkat", 82:"rename", 264:"renameat", 316:"renameat2",
+  83:"mkdir", 258:"mkdirat", 84:"rmdir", 86:"link", 265:"linkat",
+  88:"symlink", 266:"symlinkat", 76:"truncate", 77:"ftruncate",
+  133:"mknod", 259:"mknodat", 188:"setxattr", 189:"lsetxattr", 190:"fsetxattr",
+  197:"removexattr", 198:"lremovexattr", 199:"fremovexattr",
+  165:"mount", 166:"umount2", 155:"pivot_root", 308:"setns", 272:"unshare",
+  101:"ptrace", 321:"bpf", 175:"init_module", 313:"finit_module", 176:"delete_module"
+ },
+ "aarch64": {
+  56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect",
+  53:"fchmodat", 452:"fchmodat2", 52:"fchmod", 55:"fchown", 54:"fchownat", 91:"capset",
+  35:"unlinkat", 38:"renameat", 276:"renameat2", 34:"mkdirat", 37:"linkat", 36:"symlinkat",
+  45:"truncate", 46:"ftruncate", 33:"mknodat",
+  5:"setxattr", 6:"lsetxattr", 7:"fsetxattr", 14:"removexattr", 15:"lremovexattr", 16:"fremovexattr",
+  40:"mount", 39:"umount2", 41:"pivot_root", 268:"setns", 97:"unshare",
+  117:"ptrace", 280:"bpf", 105:"init_module", 273:"finit_module", 106:"delete_module"
+ },
 }
 
 class _Data(ctypes.Structure):
     _fields_ = [("ts", ctypes.c_ulonglong), ("pid_tgid", ctypes.c_ulonglong), ("uid", ctypes.c_uint),
                 ("ret", ctypes.c_longlong), ("id", ctypes.c_ulonglong), ("arg0", ctypes.c_ulonglong),
-                ("arg1", ctypes.c_ulonglong), ("arg2", ctypes.c_ulonglong), ("path", ctypes.c_char * 256)]
+                ("arg1", ctypes.c_ulonglong), ("arg2", ctypes.c_ulonglong), ("path", ctypes.c_char * 256), ("path2", ctypes.c_char * 256)]
 
 class BCCCollector:
     def __init__(self, callback):
@@ -145,9 +326,24 @@ class BCCCollector:
             "chmod":"file.chmod", "fchmod":"file.chmod", "fchmodat":"file.chmod", "fchmodat2":"file.chmod",
             "chown":"file.chown", "fchown":"file.chown", "fchownat":"file.chown",
             "capset":"capability.set",
+            "unlink":"file.unlink", "unlinkat":"file.unlink", "rmdir":"file.rmdir",
+            "rename":"file.rename", "renameat":"file.rename", "renameat2":"file.rename",
+            "mkdir":"file.mkdir", "mkdirat":"file.mkdir",
+            "link":"file.link", "linkat":"file.link", "symlink":"file.symlink", "symlinkat":"file.symlink",
+            "truncate":"file.truncate", "ftruncate":"file.truncate",
+            "mknod":"file.mknod", "mknodat":"file.mknod",
+            "setxattr":"file.xattr", "lsetxattr":"file.xattr", "fsetxattr":"file.xattr",
+            "removexattr":"file.xattr", "lremovexattr":"file.xattr", "fremovexattr":"file.xattr",
+            "mount":"mount.change", "umount2":"mount.change", "pivot_root":"mount.change",
+            "setns":"namespace.change", "unshare":"namespace.change",
+            "ptrace":"process.ptracing", "bpf":"kernel.bpf",
+            "init_module":"kernel.module", "finit_module":"kernel.module", "delete_module":"kernel.module",
         }.get(name, "syscall")
         path = bytes(item.path).split(b"\0", 1)[0].decode("utf-8", "replace")
-        resource = path or (f"fd:{item.arg0}" if name.startswith("f") else ("connect" if name == "connect" else name))
+        path2 = bytes(item.path2).split(b"\0", 1)[0].decode("utf-8", "replace")
+        resource = path or path2 or (f"fd:{item.arg0}" if name.startswith("f") else ("connect" if name == "connect" else name))
+        if name in {"mount", "pivot_root"} and path2:
+            resource = path2
         now_wall, now_mono = time.time_ns(), time.monotonic_ns()
         timestamp = now_wall - max(0, now_mono - int(item.ts))
         event = Event(timestamp_ns=max(1, timestamp), pid=int(item.pid_tgid >> 32),
@@ -157,7 +353,7 @@ class BCCCollector:
             "return_value":int(item.ret), "argument0":int(item.arg0), "argument1":int(item.arg1),
             "argument2":int(item.arg2),
             "flags":int(item.arg2) if name == "openat" else (None if name == "openat2" else 0),
-            "kernel_monotonic_ns":int(item.ts)})
+            "kernel_monotonic_ns":int(item.ts), "secondary_path":path2 or None})
         self.callback([event])
 
     def run(self):
