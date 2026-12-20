@@ -439,6 +439,25 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(result["landlock_suggestion"]["rules"],
                          [{"path":"/shared/state.db","access":["read_file","write_file"]}])
 
+    def test_security_signals_require_successful_high_impact_operations(self):
+        events = [
+            Event.now(pid=1, operation="kernel.module", result="success", details={"syscall":"init_module"}),
+            Event.now(pid=2, operation="kernel.bpf", result="success", details={"syscall":"bpf"}),
+            Event.now(pid=3, operation="process.ptracing", result="success", details={"syscall":"ptrace"}),
+            Event.now(pid=4, operation="mount.change", result="success", details={"syscall":"mount"}),
+            Event.now(pid=5, operation="namespace.change", result="success", details={"syscall":"unshare"}),
+            Event.now(pid=6, operation="capability.change", result="observed", details={"gained_bits":"0x2"}),
+            Event.now(pid=7, operation="capability.change", result="observed", details={"gained_bits":"0x0"}),
+            Event.now(pid=8, operation="kernel.module", result="error:-1", details={"syscall":"init_module"}),
+        ]
+        summary = summarize(events)
+        self.assertEqual(len(summary["security_signals"]), 6)
+        self.assertEqual(summary["security_signal_counts"]["critical"], 1)
+        self.assertEqual(summary["security_signal_counts"]["high"], 3)
+        self.assertEqual(summary["security_signal_counts"]["medium"], 2)
+        timestamps = [item["timestamp_ns"] for item in summary["security_signals"]]
+        self.assertEqual(timestamps, sorted(timestamps))
+
     def test_analysis_and_review_policy(self):
         events = [
             Event.now(pid=8, executable="/usr/bin/demo", executable_sha256="digest",

@@ -15,6 +15,47 @@ CAP_NAMES = ["CHOWN", "DAC_OVERRIDE", "DAC_READ_SEARCH", "FOWNER", "FSETID", "KI
              "WAKE_ALARM", "BLOCK_SUSPEND", "AUDIT_READ", "PERFMON", "BPF", "CHECKPOINT_RESTORE"]
 
 
+SIGNAL_SEVERITY = {
+    "kernel.module": "critical",
+    "kernel.bpf": "high",
+    "process.ptracing": "high",
+    "mount.change": "high",
+    "capability.set": "high",
+    "namespace.change": "medium",
+    "file.chown": "medium",
+    "file.chmod": "medium",
+    "file.xattr": "medium",
+}
+
+
+def security_signals(events: Iterable[Event]) -> list[dict[str, Any]]:
+    """Summarize high-impact successful operations without deciding maliciousness."""
+    signals = []
+    for event in events:
+        if event.result not in {"success", "observed"}:
+            continue
+        severity = SIGNAL_SEVERITY.get(event.operation)
+        if event.operation == "capability.change":
+            try:
+                gained = int(str(event.details.get("gained_bits", "0x0")), 16)
+            except ValueError:
+                gained = 0
+            if gained:
+                severity = "high"
+            else:
+                continue
+        if not severity:
+            continue
+        signals.append({
+            "severity": severity, "operation": event.operation, "pid": event.pid,
+            "timestamp_ns": event.timestamp_ns, "resource": event.resource,
+            "syscall": event.details.get("syscall"), "collector": event.collector,
+            "confidence": event.confidence,
+            "interpretation": "high-impact operation observed; investigate in workload context",
+        })
+    return sorted(signals, key=lambda item: (item["timestamp_ns"], item["pid"], item["operation"]))
+
+
 def summarize(events: Iterable[Event]) -> dict[str, Any]:
     items = list(events)
     apps: dict[str, dict[str, Any]] = {}
@@ -37,8 +78,11 @@ def summarize(events: Iterable[Event]) -> dict[str, Any]:
         rendered[key] = {**{k: v for k, v in app.items() if k not in {"pids", "operations", "network_destinations", "collectors"}},
             "pids": sorted(app["pids"]), "operations": dict(app["operations"]),
             "network_destinations": dict(app["network_destinations"]), "collectors": sorted(app["collectors"])}
+    signals = security_signals(items)
+    severity_counts = Counter(item["severity"] for item in signals)
     return {"event_count": len(items), "operations": dict(operations),
-        "network_destinations": dict(destinations), "applications": rendered}
+        "network_destinations": dict(destinations), "applications": rendered,
+        "security_signals": signals, "security_signal_counts": dict(severity_counts)}
 
 
 def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[str, Any]:

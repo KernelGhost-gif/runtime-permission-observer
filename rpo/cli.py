@@ -265,6 +265,9 @@ def main(argv=None):
                         print(f"  {dst:<40} {count}")
                     if "manifest_comparison" in value:
                         print(f"Manifest findings: {value['manifest_comparison']['finding_count']}")
+                    print(f"Security signals: {len(value['security_signals'])}")
+                    for signal in value["security_signals"][:20]:
+                        print(f"  [{signal['severity']}] pid={signal['pid']} {signal['operation']} {signal['resource']}")
             elif args.command == "policy" and args.policy_command == "generate":
                 if args.pid <= 0: raise ValueError("PID must be positive")
                 events = list(reversed(store.query(pid=args.pid, limit=100000)))
