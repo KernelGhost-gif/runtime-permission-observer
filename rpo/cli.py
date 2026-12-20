@@ -17,7 +17,7 @@ from .analysis import summarize, compare_manifest
 from .collector import Monitor
 from .model import redact_resource
 from .policy import generate_policy, manifest_template
-from .procfs import list_processes, snapshot_process
+from .procfs import list_processes, parse_status, snapshot_process
 from .store import EventStore, default_db_path
 
 
@@ -197,24 +197,36 @@ def main(argv=None):
             _json(value)
             return 0
         if args.command == "doctor":
+            cap_eff = 0
+            try:
+                status = parse_status(Path("/proc/self/status").read_text(encoding="utf-8", errors="replace"))
+                cap_eff = int(status["cap_eff"])
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
             checks = {
                 "linux": sys.platform.startswith("linux"),
                 "procfs_present": Path("/proc").is_dir(),
                 "procfs_readable": os.access("/proc/self/status", os.R_OK),
                 "raw_syscalls_tracepoint": _tracepoint_available(),
                 "bcc_python": False,
+                "bcc_import_error": None,
                 "kernel_release": platform.release(),
                 "machine": platform.machine(),
                 "python_version": platform.python_version(),
                 "effective_uid": os.geteuid() if hasattr(os, "geteuid") else None,
+                "cap_eff_mask": f"0x{cap_eff:x}",
+                "cap_bpf_effective": bool(cap_eff & (1 << 39)),
+                "cap_perfmon_effective": bool(cap_eff & (1 << 38)),
+                "cap_sys_admin_effective": bool(cap_eff & (1 << 21)),
             }
             try:
                 import bcc  # noqa: F401
                 checks["bcc_python"] = True
-            except ImportError:
-                pass
-            checks["ebpf_ready"] = all(checks[k] for k in
+            except Exception as exc:
+                checks["bcc_import_error"] = f"{type(exc).__name__}: {exc}"
+            checks["ebpf_prerequisites_present"] = all(checks[k] for k in
                 ("linux", "procfs_present", "procfs_readable", "raw_syscalls_tracepoint", "bcc_python"))
+            checks["ebpf_ready"] = checks["ebpf_prerequisites_present"]
             if args.json: _json(checks)
             else:
                 for key, value in checks.items(): print(f"{key}: {value}")

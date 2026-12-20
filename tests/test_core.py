@@ -1,4 +1,5 @@
 import hashlib
+import io
 import json
 import socket
 import sqlite3
@@ -8,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from rpo.analysis import compare_manifest, summarize
-from rpo.cli import _duration, _since, _write_private
+from rpo.cli import _duration, _since, _tracepoint_available, _write_private, main
 from rpo.collector import Monitor
 from rpo.ebpf import BPF_SOURCE, SYSCALLS
 from rpo.model import Event, redact_resource
@@ -248,6 +249,24 @@ class CoreTests(unittest.TestCase):
         after = time.time_ns()
         self.assertGreaterEqual(parsed, before - 3_600_000_000_000)
         self.assertLessEqual(parsed, after - 3_600_000_000_000 + 2_000_000)
+
+    def test_tracepoint_probe_tolerates_permission_errors(self):
+        from unittest.mock import patch
+        with patch("builtins.open", side_effect=PermissionError("restricted sysfs")):
+            self.assertFalse(_tracepoint_available())
+
+    def test_doctor_reports_prerequisites_and_capability_bits(self):
+        import sys
+        from unittest.mock import patch
+        output = io.StringIO()
+        with patch("sys.stdout", output):
+            code = main(["doctor", "--json"])
+        self.assertIn(code, (0, 1))
+        report = json.loads(output.getvalue())
+        self.assertIn("bcc_import_error", report)
+        self.assertIn("cap_bpf_effective", report)
+        self.assertIn("cap_perfmon_effective", report)
+        self.assertIn("ebpf_prerequisites_present", report)
 
     def test_duration_rejects_nan_infinity_and_empty(self):
         for value in ("nans", "infs", "", "   ", "1e999s"):
