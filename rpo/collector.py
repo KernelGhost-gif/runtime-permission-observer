@@ -24,6 +24,7 @@ class Monitor:
         self.use_network = use_network
         self.stop_event = threading.Event()
         self._ebpf_thread = None
+        self._ebpf_runtime_failed = False
         self._ebpf_queue = queue.Queue(maxsize=ebpf_queue_size)
         self._ebpf_dropped = 0
         self._index_lock = threading.Lock()
@@ -51,7 +52,9 @@ class Monitor:
             self.ebpf.run()
         except Exception as exc:
             self.ebpf_error = f"runtime failure: {type(exc).__name__}: {exc}"
-            self.stop_event.set()
+            self._ebpf_runtime_failed = True
+            if self.ebpf is not None:
+                self.ebpf.stop()
 
     def _enrich(self, event):
         if event.executable:
@@ -122,8 +125,10 @@ class Monitor:
                 f"loaded; perf_buffer_lost={self.ebpf.lost}; "
                 f"queue_dropped={self._ebpf_dropped}")
         return {
-            "collector": "bcc-ebpf+procfs" if self.ebpf else "procfs-only",
+            "collector": "bcc-ebpf+procfs" if self.ebpf and not self._ebpf_runtime_failed else "procfs-only",
             "ebpf_status": self.ebpf_error,
+            "ebpf_queue_dropped": self._ebpf_dropped,
+            "ebpf_thread_stopped": None if self._ebpf_thread is None else not self._ebpf_thread.is_alive(),
             "limitations": [
                 "procfs polling can miss short-lived processes and transient sockets",
                 "syscall and file events are absent when eBPF is unavailable",

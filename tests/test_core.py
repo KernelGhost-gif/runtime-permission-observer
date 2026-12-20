@@ -6,7 +6,7 @@ from pathlib import Path
 
 from rpo.analysis import compare_manifest, summarize
 from rpo.collector import Monitor
-from rpo.ebpf import BPF_SOURCE
+from rpo.ebpf import BPF_SOURCE, SYSCALLS
 from rpo.model import Event, redact_resource
 from rpo.policy import generate_policy
 from rpo.procfs import (ProcessObserver, decode_proc_address, parse_stat, parse_status,
@@ -109,8 +109,24 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.run(duration=float("nan"))
 
-    def test_openat2_path_is_captured(self):
+    def test_openat2_and_fchown_are_traced(self):
         self.assertIn("if (id == __NR_openat2) bpf_probe_read_user_str", BPF_SOURCE)
+        self.assertIn("if (id == __NR_fchown) return 1", BPF_SOURCE)
+        self.assertEqual(SYSCALLS["x86_64"][93], "fchown")
+
+    def test_runtime_ebpf_failure_keeps_procfs_running(self):
+        class BrokenCollector:
+            def run(self):
+                raise RuntimeError("simulated perf buffer failure")
+            def stop(self):
+                pass
+        monitor = Monitor(None, use_ebpf=False)
+        monitor.ebpf = BrokenCollector()
+        monitor._run_ebpf()
+        self.assertTrue(monitor._ebpf_runtime_failed)
+        self.assertFalse(monitor.stop_event.is_set())
+        self.assertIn("runtime failure", monitor.ebpf_error)
+
 
     def test_analysis_and_review_policy(self):
         events = [

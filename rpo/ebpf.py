@@ -46,6 +46,9 @@ static __always_inline int tracked(long id) {
 #ifdef __NR_chown
  if (id == __NR_chown) return 1;
 #endif
+#ifdef __NR_fchown
+ if (id == __NR_fchown) return 1;
+#endif
 #ifdef __NR_fchownat
  if (id == __NR_fchownat) return 1;
 #endif
@@ -92,7 +95,7 @@ TRACEPOINT_PROBE(raw_syscalls, sys_exit) {
 """
 
 SYSCALLS = {
- "x86_64": {257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect", 90:"chmod", 91:"fchmod", 268:"fchmodat", 92:"chown", 260:"fchownat", 126:"capset"},
+ "x86_64": {257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect", 90:"chmod", 91:"fchmod", 268:"fchmodat", 92:"chown", 93:"fchown", 260:"fchownat", 126:"capset"},
  "aarch64": {56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect", 53:"fchmodat", 52:"fchmod", 55:"fchown", 54:"fchownat", 91:"capset"},
 }
 
