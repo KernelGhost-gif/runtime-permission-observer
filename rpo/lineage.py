@@ -5,8 +5,8 @@ from .model import redact_resource
 
 def build_process_tree(processes: Iterable, *, root_pid: int | None = None, max_depth: int = 64, redact: bool = True):
     """Build a stable forest; represent orphans and cycles without recursion loops."""
-    if isinstance(max_depth, bool) or not isinstance(max_depth, int) or not 1 <= max_depth <= 1024:
-        raise ValueError("max_depth must be an integer between 1 and 1024")
+    if isinstance(max_depth, bool) or not isinstance(max_depth, int) or not 1 <= max_depth <= 256:
+        raise ValueError("max_depth must be an integer between 1 and 256")
     if root_pid is not None and (isinstance(root_pid, bool) or not isinstance(root_pid, int) or root_pid <= 0):
         raise ValueError("root_pid must be a positive integer")
     by_pid = {}
@@ -45,7 +45,7 @@ def build_process_tree(processes: Iterable, *, root_pid: int | None = None, max_
             "cap_eff": "0x%x" % int(getattr(process, "cap_eff", 0)),
             "no_new_privs": bool(getattr(process, "no_new_privs", False)),
             "executable": exe, "executable_sha256": str(getattr(process, "executable_sha256", "") or ""),
-            "children": [], "cycle": False, "truncated": False,
+            "children": [], "cycle": process.ppid == pid, "truncated": False,
         }
         visited.add(pid)
         pending = []
