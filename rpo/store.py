@@ -177,10 +177,10 @@ class EventStore:
         return [item[3] for item in records[:limit]]
 
     def count(self):
-        return sum(int(row[0]) for row in self._read_sources(
-            "SELECT count(*) AS timestamp_ns, 0 AS id FROM events", ())[:]) if False else (
-                int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0]) +
-                sum(self._count_archive(path) for path in self._archive_paths()))
+        total = int(self.conn.execute("SELECT count(*) FROM events").fetchone()[0])
+        for archive in self._archive_paths():
+            total += self._count_archive(archive)
+        return total
 
     @staticmethod
     def _count_archive(path):
