@@ -125,6 +125,10 @@ class Monitor:
                 if self._ebpf_thread:
                     self._ebpf_thread.join(timeout=3)
                 self._drain_ebpf(all_events=True)
+                if self._ebpf_thread is None or not self._ebpf_thread.is_alive():
+                    close = getattr(self.ebpf, "close", None)
+                    if callable(close):
+                        close()
         if self.ebpf and self.ebpf_error == "loaded":
             self.ebpf_error = (
                 f"loaded; perf_buffer_lost={self.ebpf.lost}; "

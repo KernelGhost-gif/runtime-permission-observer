@@ -73,6 +73,17 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_proc_net("", 999, "tcp")
 
+    def test_process_observer_does_not_infer_exits_when_procfs_disappears(self):
+        with tempfile.TemporaryDirectory() as td:
+            fake_proc(Path(td))
+            observer = ProcessObserver(td)
+            events, processes = observer.poll()
+            self.assertIn("process.start", [item.operation for item in events])
+            observer.proc_root = str(Path(td) / "unavailable")
+            events, retained = observer.poll()
+            self.assertEqual(events, [])
+            self.assertEqual([item.pid for item in retained], [processes[0].pid])
+
     def test_process_observer_lifecycle(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -169,10 +180,13 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             monitor.run(duration=float("nan"))
 
-    def test_openat2_and_fchown_are_traced(self):
+    def test_openat2_fchown_and_fchmodat2_are_traced(self):
         self.assertIn("if (id == __NR_openat2) bpf_probe_read_user_str", BPF_SOURCE)
         self.assertIn("if (id == __NR_fchown) return 1", BPF_SOURCE)
+        self.assertIn("if (id == __NR_fchmodat2) return 1", BPF_SOURCE)
         self.assertEqual(SYSCALLS["x86_64"][93], "fchown")
+        self.assertEqual(SYSCALLS["x86_64"][452], "fchmodat2")
+        self.assertEqual(SYSCALLS["aarch64"][452], "fchmodat2")
 
     def test_runtime_ebpf_failure_keeps_procfs_running(self):
         class BrokenCollector:

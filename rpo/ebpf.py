@@ -123,8 +123,13 @@ class BCCCollector:
         self.callback = callback
         self.stopped = threading.Event()
         self.lost = 0
-        self.bpf = BPF(text=BPF_SOURCE)
-        self.bpf["events"].open_perf_buffer(self._on_event, lost_cb=self._on_lost, page_cnt=64)
+        self.bpf = None
+        try:
+            self.bpf = BPF(text=BPF_SOURCE)
+            self.bpf["events"].open_perf_buffer(self._on_event, lost_cb=self._on_lost, page_cnt=64)
+        except Exception:
+            self.close()
+            raise
         self.names = SYSCALLS[self.machine]
 
     def _on_lost(self, cpu, count):
@@ -163,3 +168,11 @@ class BCCCollector:
 
     def stop(self):
         self.stopped.set()
+
+    def close(self):
+        """Release BCC maps and perf resources after the polling thread has stopped."""
+        self.stop()
+        cleanup = getattr(self.bpf, "cleanup", None)
+        if callable(cleanup):
+            cleanup()
+        self.bpf = None

@@ -198,6 +198,12 @@ class ProcessObserver:
         self.first_seen_ns: dict[tuple[int, int], int] = {}
 
     def poll(self) -> tuple[list[Event], list[ProcessInfo]]:
+        try:
+            with os.scandir(self.proc_root) as probe:
+                next(iter(probe), None)
+        except OSError:
+            # An unavailable procfs root is an observation outage, not evidence of exit.
+            return [], list(self.known.values())
         current = {p.pid: p for p in list_processes(self.proc_root, hash_executables=False)}
         events: list[Event] = []
         now = time.time_ns()
@@ -324,7 +330,7 @@ class NetworkObserver:
             except OSError:
                 continue
             process_sockets.append((process, inodes))
-            if process.net_namespace not in by_namespace:
+            if process.net_namespace not in by_namespace or not by_namespace[process.net_namespace][1]:
                 endpoints: dict[int, dict[str, str | int]] = {}
                 net_dir = os.path.join(self.proc_root, str(process.pid), "net")
                 for filename, family, protocol in (
@@ -336,7 +342,9 @@ class NetworkObserver:
                         endpoints.update(parse_proc_net(raw, family, protocol))
                     except OSError:
                         continue
-                by_namespace[process.net_namespace] = (process.pid, endpoints)
+                current = by_namespace.get(process.net_namespace)
+                if current is None or endpoints:
+                    by_namespace[process.net_namespace] = (process.pid, endpoints)
         events: list[Event] = []
         for process, inodes in process_sockets:
             if not process_identity_matches(process, self.proc_root):

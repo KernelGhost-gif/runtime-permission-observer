@@ -78,14 +78,13 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
                     flags = None
                 if flags is not None:
                     import os
-                    if getattr(os, "O_PATH", 0) and flags & os.O_PATH:
-                        continue
-                    writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
-                    writing_mask |= getattr(os, "O_TMPFILE", 0)
-                    writing = bool(flags & writing_mask)
-                    patterns = write_patterns if writing else read_patterns
-                    if patterns and not _matches(event.resource, patterns):
-                        findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
+                    if not (getattr(os, "O_PATH", 0) and flags & os.O_PATH):
+                        writing_mask = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+                        writing_mask |= getattr(os, "O_TMPFILE", 0)
+                        writing = bool(flags & writing_mask)
+                        patterns = write_patterns if writing else read_patterns
+                        if patterns and not _matches(event.resource, patterns):
+                            findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
         elif event.operation in {"file.chmod", "file.chown"} and event.result in {"success", "observed"} and meta_patterns and not _matches(event.resource, meta_patterns):
             findings.append(_finding("undeclared_file_metadata_change", event, event.resource))
         elif event.operation == "capability.change":

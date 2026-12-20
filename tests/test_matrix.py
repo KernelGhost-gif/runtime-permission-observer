@@ -280,6 +280,17 @@ class ManifestComparisonMatrix(unittest.TestCase):
                 result = compare_manifest([item], manifest(capabilities=declared))
                 self.assertEqual(result["finding_count"], expected)
 
+    def test_open_path_flag_skips_file_check_but_keeps_syscall_check(self):
+        flags = getattr(os, "O_PATH", 0)
+        if not flags:
+            self.skipTest("O_PATH is unavailable on this platform")
+        item = event(operation="file.open", resource="/secret/path", result="success",
+                     details={"flags": flags, "syscall": "openat"})
+        result = compare_manifest([item], manifest(
+            files={"read": ["/safe/*"], "write": []}, syscalls=["read"]))
+        self.assertEqual(result["finding_count"], 1)
+        self.assertEqual(result["findings"][0]["kind"], "undeclared_syscall")
+
     def test_syscall_declaration_matrix(self):
         items = [
             event(operation="syscall", details={"syscall": "read"}),
