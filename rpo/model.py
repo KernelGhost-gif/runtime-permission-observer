@@ -54,12 +54,19 @@ class Event:
     details: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.timestamp_ns, int) or self.timestamp_ns <= 0:
+        if isinstance(self.timestamp_ns, bool) or not isinstance(self.timestamp_ns, int) or self.timestamp_ns <= 0:
             raise ValueError("timestamp_ns must be a positive integer")
-        if not isinstance(self.pid, int) or self.pid < 0:
+        if isinstance(self.pid, bool) or not isinstance(self.pid, int) or self.pid < 0:
             raise ValueError("pid must be a non-negative integer")
-        if not isinstance(self.ppid, int) or self.ppid < 0:
+        if isinstance(self.ppid, bool) or not isinstance(self.ppid, int) or self.ppid < 0:
             raise ValueError("ppid must be a non-negative integer")
+        if (isinstance(self.start_time_ticks, bool) or not isinstance(self.start_time_ticks, int)
+                or self.start_time_ticks < 0):
+            raise ValueError("start_time_ticks must be a non-negative integer")
+        for name in ("uid", "gid"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < -1:
+                raise ValueError(f"{name} must be an integer >= -1")
         for name in ("operation", "collector"):
             value = getattr(self, name)
             if not isinstance(value, str) or not value or len(value) > 128:

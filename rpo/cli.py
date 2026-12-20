@@ -2,7 +2,9 @@
 from __future__ import annotations
 import argparse
 import json
+import math
 import os
+import stat
 import sys
 import time
 from datetime import datetime, timezone
@@ -21,7 +23,7 @@ def _duration(value):
         unit = value[-1].lower()
         amount = float(value[:-1])
         seconds = amount * {"s":1, "m":60, "h":3600, "d":86400}[unit]
-        if seconds <= 0 or seconds > 10 * 365 * 86400: raise ValueError
+        if not math.isfinite(seconds) or seconds <= 0 or seconds > 10 * 365 * 86400: raise ValueError
         return int(seconds * 1e9)
     except (ValueError, KeyError):
         try:
@@ -45,10 +47,20 @@ def _json(value):
 def _write_private(path, content):
     target = Path(path).expanduser()
     target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if target.is_symlink(): raise ValueError("refusing to write through a symlink")
-    fd = os.open(target, os.O_WRONLY|os.O_CREAT|os.O_TRUNC|getattr(os,"O_NOFOLLOW",0), 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as stream: stream.write(content)
-    os.chmod(target, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(target, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise PermissionError("output must be a regular, singly linked file owned by the current user")
+        os.ftruncate(fd, 0)
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", closefd=True) as stream:
+            fd = -1
+            stream.write(content)
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 def _add_db(parser):
@@ -60,6 +72,8 @@ def build_parser():
     p.add_argument("--version", action="version", version=f"rpo {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
     status = sub.add_parser("status"); status.add_argument("--json", action="store_true"); _add_db(status)
+    verify = sub.add_parser("verify", help="check the active database and retained archives")
+    verify.add_argument("--json", action="store_true"); _add_db(verify)
     mon = sub.add_parser("monitor"); mon.add_argument("--interval", type=float, default=1.0)
     mon.add_argument("--network-interval", type=float, default=5.0); mon.add_argument("--duration", type=float)
     mon.add_argument("--no-network", action="store_true"); mon.add_argument("--no-ebpf", action="store_true")
@@ -127,6 +141,17 @@ def main(argv=None):
             else:
                 for key,val in value.items(): print(f"{key}: {val}")
             return 0
+        if args.command == "verify":
+            with EventStore(args.db) as store:
+                value = store.verify()
+            if args.json: _json(value)
+            else:
+                for database in value["databases"]:
+                    state = "OK" if database["ok"] else "FAILED"
+                    print(f"{state}: {database['path']}")
+                    for detail in database["details"]:
+                        if detail != "ok": print(f"  {detail}")
+            return 0 if value["ok"] else 1
         with EventStore(args.db) as store:
             if args.command == "timeline":
                 if args.pid <= 0: raise ValueError("PID must be positive")

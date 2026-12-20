@@ -69,7 +69,7 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
     for event in selected:
         if event.operation == "network.connect" and net_patterns and not _matches(event.resource, net_patterns):
             findings.append(_finding("undeclared_network_destination", event, event.resource))
-        elif event.operation == "file.open":
+        elif event.operation == "file.open" and event.result in {"success", "observed"}:
             flags_value = event.details.get("flags")
             if flags_value is not None:
                 flags = int(flags_value)
@@ -78,7 +78,7 @@ def compare_manifest(events: Iterable[Event], manifest: dict[str, Any]) -> dict[
                 patterns = write_patterns if writing else read_patterns
                 if patterns and not _matches(event.resource, patterns):
                     findings.append(_finding("undeclared_file_write" if writing else "undeclared_file_read", event, event.resource))
-        elif event.operation in {"file.chmod", "file.chown"} and meta_patterns and not _matches(event.resource, meta_patterns):
+        elif event.operation in {"file.chmod", "file.chown"} and event.result in {"success", "observed"} and meta_patterns and not _matches(event.resource, meta_patterns):
             findings.append(_finding("undeclared_file_metadata_change", event, event.resource))
         elif event.operation == "capability.change":
             try:

@@ -10,7 +10,7 @@
 
 Events may include executable paths, numeric IDs, IP addresses and process relationships. Home paths and ambiguous relative file paths are redacted by default. Process command lines, environment variables, file contents, DNS names and packet payloads are not collected. Exports are explicit user actions and are written owner-only.
 
-SQLite databases are created with owner-only permissions in a private state directory; symlink database paths are rejected. Protect backups and exports. Same-UID processes and root can still inspect or alter local telemetry.
+SQLite databases are created with owner-only file permissions; symlink database paths are rejected. Export and policy output files must be regular, singly linked files owned by the current user before replacement. Use `rpo verify` to run SQLite quick checks on the active database and retained archives. Protect backups and exports. Same-UID processes and root can still inspect or alter local telemetry.
 
 ## Coverage limits
 

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from rpo.analysis import compare_manifest, summarize
+from rpo.cli import _duration, _write_private
 from rpo.collector import Monitor
 from rpo.ebpf import BPF_SOURCE, SYSCALLS
 from rpo.model import Event, redact_resource
@@ -40,6 +41,10 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Event(timestamp_ns=0, pid=1)
         self.assertEqual(redact_resource("/home/alice/.ssh/id", home="/home/alice"), "~/[redacted]")
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=1, pid=True)
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=1, pid=1, start_time_ticks=-1)
 
     def test_proc_parsers_and_namespaces(self):
         parsed = parse_stat(stat_line())
@@ -127,6 +132,28 @@ class CoreTests(unittest.TestCase):
         self.assertFalse(monitor.stop_event.is_set())
         self.assertIn("runtime failure", monitor.ebpf_error)
 
+
+    def test_duration_rejects_nan_and_infinity(self):
+        for value in ("nans", "infs"):
+            with self.assertRaises(Exception):
+                _duration(value)
+
+    def test_private_writer_refuses_hardlinks(self):
+        with tempfile.TemporaryDirectory() as td:
+            source = Path(td) / "source.txt"
+            source.write_text("preserve")
+            target = Path(td) / "linked.txt"
+            target.hardlink_to(source)
+            with self.assertRaises(PermissionError):
+                _write_private(target, "replace")
+            self.assertEqual(source.read_text(), "preserve")
+
+    def test_failed_file_open_is_not_reported_as_access(self):
+        event = Event.now(pid=9, operation="file.open", resource="/etc/shadow",
+                          result="error:-13", details={"flags":0})
+        manifest = {"version":1, "application":{},
+                    "declared_permissions":{"files":{"read":["/usr/share/*"]}}}
+        self.assertEqual(compare_manifest([event], manifest)["finding_count"], 0)
 
     def test_analysis_and_review_policy(self):
         events = [
