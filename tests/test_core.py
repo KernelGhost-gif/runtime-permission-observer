@@ -229,6 +229,40 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(SYSCALLS["x86_64"][452], "fchmodat2")
         self.assertEqual(SYSCALLS["aarch64"][452], "fchmodat2")
 
+    def test_open_identity_and_sandbox_syscall_coverage(self):
+        required = {
+            "open", "creat", "setuid", "setgid", "setreuid", "setregid", "setresuid",
+            "setresgid", "setfsuid", "setfsgid", "setgroups", "prctl", "seccomp",
+            "landlock_create_ruleset", "landlock_add_rule", "landlock_restrict_self",
+            "chdir", "fchdir", "chroot",
+        }
+        self.assertTrue(required.issubset(set(SYSCALLS["x86_64"].values())))
+        self.assertTrue(required.issubset(set(SYSCALLS["aarch64"].values())))
+        self.assertIn("if (id == __NR_open)", BPF_SOURCE)
+        self.assertIn("if (id == __NR_creat)", BPF_SOURCE)
+        self.assertIn("if (id == __NR_landlock_restrict_self)", BPF_SOURCE)
+
+    def test_open_and_creat_syscalls_produce_correct_flags(self):
+        import os
+        for syscall_id, syscall_name, expected in (
+            (2, "open", os.O_RDWR | os.O_CLOEXEC),
+            (85, "creat", os.O_WRONLY | os.O_CREAT | os.O_TRUNC),
+        ):
+            with self.subTest(name=syscall_name):
+                captured = []
+                collector = BCCCollector.__new__(BCCCollector)
+                collector.names = SYSCALLS["x86_64"]
+                collector.callback = lambda batch: captured.extend(batch)
+                item = _Data()
+                item.pid_tgid = 789 << 32
+                item.ret = 0
+                item.id = syscall_id
+                item.path = b"/tmp/example"
+                item.arg1 = expected
+                collector._on_event(0, ctypes.pointer(item), ctypes.sizeof(_Data))
+                self.assertEqual(captured[0].operation, "file.open")
+                self.assertEqual(captured[0].details["flags"], expected)
+
     def test_expanded_syscall_maps_and_perf_struct_layout(self):
         expected = {
             "unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat",

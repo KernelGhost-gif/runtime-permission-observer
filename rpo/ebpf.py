@@ -5,6 +5,7 @@ verifier load, or perf-buffer setup is surfaced to the caller; procfs remains us
 """
 from __future__ import annotations
 import ctypes
+import os
 import platform
 import threading
 import time
@@ -57,6 +58,63 @@ static __always_inline int tracked(long id) {
 #endif
 #ifdef __NR_capset
  if (id == __NR_capset) return 1;
+#endif
+#ifdef __NR_open
+ if (id == __NR_open) return 1;
+#endif
+#ifdef __NR_creat
+ if (id == __NR_creat) return 1;
+#endif
+#ifdef __NR_setuid
+ if (id == __NR_setuid) return 1;
+#endif
+#ifdef __NR_setgid
+ if (id == __NR_setgid) return 1;
+#endif
+#ifdef __NR_setreuid
+ if (id == __NR_setreuid) return 1;
+#endif
+#ifdef __NR_setregid
+ if (id == __NR_setregid) return 1;
+#endif
+#ifdef __NR_setresuid
+ if (id == __NR_setresuid) return 1;
+#endif
+#ifdef __NR_setresgid
+ if (id == __NR_setresgid) return 1;
+#endif
+#ifdef __NR_setfsuid
+ if (id == __NR_setfsuid) return 1;
+#endif
+#ifdef __NR_setfsgid
+ if (id == __NR_setfsgid) return 1;
+#endif
+#ifdef __NR_setgroups
+ if (id == __NR_setgroups) return 1;
+#endif
+#ifdef __NR_prctl
+ if (id == __NR_prctl) return 1;
+#endif
+#ifdef __NR_seccomp
+ if (id == __NR_seccomp) return 1;
+#endif
+#ifdef __NR_landlock_create_ruleset
+ if (id == __NR_landlock_create_ruleset) return 1;
+#endif
+#ifdef __NR_landlock_add_rule
+ if (id == __NR_landlock_add_rule) return 1;
+#endif
+#ifdef __NR_landlock_restrict_self
+ if (id == __NR_landlock_restrict_self) return 1;
+#endif
+#ifdef __NR_chdir
+ if (id == __NR_chdir) return 1;
+#endif
+#ifdef __NR_fchdir
+ if (id == __NR_fchdir) return 1;
+#endif
+#ifdef __NR_chroot
+ if (id == __NR_chroot) return 1;
 #endif
 #ifdef __NR_unlink
  if (id == __NR_unlink) return 1;
@@ -161,6 +219,18 @@ TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
  u64 key = bpf_get_current_pid_tgid(); struct entry_t e = {};
  e.ts = bpf_ktime_get_ns(); e.pid_tgid = key; e.uid = (u32)bpf_get_current_uid_gid(); e.id = id;
  e.arg0 = args->args[0]; e.arg1 = args->args[1]; e.arg2 = args->args[2];
+#ifdef __NR_open
+ if (id == __NR_open) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_creat
+ if (id == __NR_creat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_chdir
+ if (id == __NR_chdir) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
+#ifdef __NR_chroot
+ if (id == __NR_chroot) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[0]);
+#endif
 #ifdef __NR_openat
  if (id == __NR_openat) bpf_probe_read_user_str(&e.path, sizeof(e.path), (void *)args->args[1]);
 #endif
@@ -264,7 +334,7 @@ TRACEPOINT_PROBE(raw_syscalls, sys_exit) {
 
 SYSCALLS = {
  "x86_64": {
-  257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect",
+  2:"open", 85:"creat", 257:"openat", 437:"openat2", 59:"execve", 322:"execveat", 42:"connect",
   90:"chmod", 91:"fchmod", 268:"fchmodat", 452:"fchmodat2",
   92:"chown", 93:"fchown", 260:"fchownat", 126:"capset",
   87:"unlink", 263:"unlinkat", 82:"rename", 264:"renameat", 316:"renameat2",
@@ -273,7 +343,11 @@ SYSCALLS = {
   133:"mknod", 259:"mknodat", 188:"setxattr", 189:"lsetxattr", 190:"fsetxattr",
   197:"removexattr", 198:"lremovexattr", 199:"fremovexattr",
   165:"mount", 166:"umount2", 155:"pivot_root", 308:"setns", 272:"unshare",
-  101:"ptrace", 321:"bpf", 175:"init_module", 313:"finit_module", 176:"delete_module"
+  101:"ptrace", 321:"bpf", 175:"init_module", 313:"finit_module", 176:"delete_module",
+  105:"setuid", 106:"setgid", 113:"setreuid", 114:"setregid", 117:"setresuid",
+  119:"setresgid", 122:"setfsuid", 123:"setfsgid", 116:"setgroups",
+  157:"prctl", 317:"seccomp", 444:"landlock_create_ruleset", 445:"landlock_add_rule",
+  446:"landlock_restrict_self", 80:"chdir", 81:"fchdir", 161:"chroot"
  },
  "aarch64": {
   56:"openat", 437:"openat2", 221:"execve", 281:"execveat", 203:"connect",
@@ -282,7 +356,11 @@ SYSCALLS = {
   45:"truncate", 46:"ftruncate", 33:"mknodat",
   5:"setxattr", 6:"lsetxattr", 7:"fsetxattr", 14:"removexattr", 15:"lremovexattr", 16:"fremovexattr",
   40:"mount", 39:"umount2", 41:"pivot_root", 268:"setns", 97:"unshare",
-  117:"ptrace", 280:"bpf", 105:"init_module", 273:"finit_module", 106:"delete_module"
+  117:"ptrace", 280:"bpf", 105:"init_module", 273:"finit_module", 106:"delete_module",
+  146:"setuid", 144:"setgid", 145:"setreuid", 143:"setregid", 147:"setresuid",
+  149:"setresgid", 151:"setfsuid", 152:"setfsgid", 159:"setgroups",
+  167:"prctl", 277:"seccomp", 444:"landlock_create_ruleset", 445:"landlock_add_rule",
+  446:"landlock_restrict_self", 49:"chdir", 50:"fchdir", 51:"chroot"
  },
 }
 
@@ -338,6 +416,14 @@ class BCCCollector:
             "setns":"namespace.change", "unshare":"namespace.change",
             "ptrace":"process.ptracing", "bpf":"kernel.bpf",
             "init_module":"kernel.module", "finit_module":"kernel.module", "delete_module":"kernel.module",
+            "open":"file.open", "creat":"file.open",
+            "setuid":"identity.set", "setgid":"identity.set", "setreuid":"identity.set",
+            "setregid":"identity.set", "setresuid":"identity.set", "setresgid":"identity.set",
+            "setfsuid":"identity.set", "setfsgid":"identity.set", "setgroups":"identity.set",
+            "prctl":"process.prctl", "seccomp":"security.seccomp",
+            "landlock_create_ruleset":"security.landlock", "landlock_add_rule":"security.landlock",
+            "landlock_restrict_self":"security.landlock",
+            "chdir":"process.cwd.change", "fchdir":"process.cwd.change", "chroot":"process.root.change",
         }.get(name, "syscall")
         path = bytes(item.path).split(b"\0", 1)[0].decode("utf-8", "replace")
         path2 = bytes(item.path2).split(b"\0", 1)[0].decode("utf-8", "replace")
@@ -352,8 +438,12 @@ class BCCCollector:
             confidence="high", details={"syscall":name, "syscall_id":int(item.id),
             "return_value":int(item.ret), "argument0":int(item.arg0), "argument1":int(item.arg1),
             "argument2":int(item.arg2),
-            "flags":int(item.arg2) if name == "openat" else (None if name == "openat2" else 0),
-            "kernel_monotonic_ns":int(item.ts), "secondary_path":path2 or None})
+            "flags":(int(item.arg2) if name == "openat" else
+                     int(item.arg1) if name == "open" else
+                     (os.O_WRONLY | os.O_CREAT | os.O_TRUNC) if name == "creat" else
+                     None if name == "openat2" else 0),
+            "kernel_monotonic_ns":int(item.ts), "secondary_path":path2 or None,
+            "source_path":path if name in {"mount", "pivot_root"} else None})
         self.callback([event])
 
     def run(self):
