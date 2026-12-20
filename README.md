@@ -65,7 +65,7 @@ Protect databases, backups and exports. Filesystem mode bits do not protect agai
 
 `rpo policy generate PID` writes or prints:
 
-- A Seccomp suggestion containing syscall names observed through the selected eBPF tracepoints.
+- A conservative Seccomp suggestion containing only syscalls that returned success during the observation window; failed attempts remain visible in the manifest evidence but are not allowlisted.
 - A Landlock-style list of exact unredacted paths and access modes inferred from successful `openat` observations.
 - A structured permission-manifest template and observed-permission summary.
 

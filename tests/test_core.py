@@ -157,6 +157,22 @@ class CoreTests(unittest.TestCase):
                     "declared_permissions":{"files":{"read":["/usr/share/*"]}}}
         self.assertEqual(compare_manifest([event], manifest)["finding_count"], 0)
 
+    def test_policy_only_allowlists_successful_syscalls_and_skips_unknown_openat2_modes(self):
+        events = [
+            Event.now(pid=18, operation="syscall", result="success",
+                      details={"syscall":"openat"}),
+            Event.now(pid=18, operation="syscall", result="error:-1",
+                      details={"syscall":"mount"}),
+            Event.now(pid=18, operation="file.open", result="success", resource="/opt/demo",
+                      details={"syscall":"openat2", "flags":None}),
+        ]
+        policy = generate_policy(events, pid=18)
+        allow = policy["seccomp_suggestion"]["syscalls"][0]["names"]
+        self.assertEqual(allow, ["openat"])
+        self.assertEqual(policy["manifest_template"]["observed_permissions"]["syscalls"],
+                         ["mount", "openat", "openat2"])
+        self.assertEqual(policy["manifest_template"]["observed_permissions"]["file_access"], [])
+
     def test_analysis_and_review_policy(self):
         events = [
             Event.now(pid=8, executable="/usr/bin/demo", executable_sha256="digest",
