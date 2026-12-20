@@ -19,6 +19,9 @@ from .store import EventStore, default_db_path
 
 
 def _duration(value):
+    if not isinstance(value, str) or not value.strip():
+        raise argparse.ArgumentTypeError("duration or timestamp must be a non-empty string")
+    value = value.strip()
     try:
         unit = value[-1].lower()
         amount = float(value[:-1])
@@ -30,7 +33,7 @@ def _duration(value):
             stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if stamp.tzinfo is None: stamp = stamp.replace(tzinfo=timezone.utc)
             return int(stamp.timestamp() * 1e9)
-        except ValueError as exc:
+        except (ValueError, OverflowError, OSError) as exc:
             raise argparse.ArgumentTypeError("use 30m, 6h, 7d, or an ISO timestamp") from exc
 
 
@@ -202,6 +205,6 @@ def main(argv=None):
                     print(f"Exported {len(events)} events to {args.output}")
                 else: sys.stdout.write(rendered)
         return 0
-    except (OSError, ValueError, PermissionError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, PermissionError, json.JSONDecodeError, __import__("sqlite3").Error) as exc:
         print(f"rpo: error: {exc}",file=sys.stderr)
         return 2

@@ -71,11 +71,14 @@ class Event:
             value = getattr(self, name)
             if not isinstance(value, str) or not value or len(value) > 128:
                 raise ValueError(f"{name} must be a non-empty string up to 128 characters")
-        if self.confidence not in VALID_CONFIDENCE:
+        if not isinstance(self.confidence, str) or self.confidence not in VALID_CONFIDENCE:
             raise ValueError(f"confidence must be one of {sorted(VALID_CONFIDENCE)}")
         if not isinstance(self.details, dict):
             raise ValueError("details must be an object")
-        encoded = json.dumps(self.details, separators=(",", ":"), default=str)
+        try:
+            encoded = json.dumps(self.details, separators=(",", ":"), default=str, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"details must be finite JSON-compatible data: {exc}") from exc
         if len(encoded.encode("utf-8")) > MAX_DETAILS:
             raise ValueError("details exceeds the 16 KiB limit")
         self.resource = str(self.resource or "")[:MAX_RESOURCE]
@@ -96,7 +99,7 @@ class Event:
 
     def to_record(self) -> dict[str, Any]:
         record = asdict(self)
-        record["details_json"] = json.dumps(self.details, sort_keys=True, separators=(",", ":"))
+        record["details_json"] = json.dumps(self.details, sort_keys=True, separators=(",", ":"), allow_nan=False)
         del record["details"]
         return record
 

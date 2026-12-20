@@ -45,6 +45,10 @@ class CoreTests(unittest.TestCase):
             Event(timestamp_ns=1, pid=True)
         with self.assertRaises(ValueError):
             Event(timestamp_ns=1, pid=1, start_time_ticks=-1)
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=1, pid=1, details={"n": float("nan")})
+        with self.assertRaises(ValueError):
+            Event(timestamp_ns=1, pid=1, confidence=None)
 
     def test_proc_parsers_and_namespaces(self):
         parsed = parse_stat(stat_line())
@@ -135,10 +139,30 @@ class CoreTests(unittest.TestCase):
         self.assertIn("runtime failure", monitor.ebpf_error)
 
 
-    def test_duration_rejects_nan_and_infinity(self):
-        for value in ("nans", "infs"):
+    def test_duration_rejects_nan_infinity_and_empty(self):
+        for value in ("nans", "infs", "", "   ", "1e999s"):
             with self.assertRaises(Exception):
                 _duration(value)
+
+    def test_process_path_resources_are_redacted_before_storage(self):
+        import os
+        from unittest.mock import patch
+
+        class CaptureStore:
+            def __init__(self):
+                self.events = []
+            def add_many(self, events):
+                self.events.extend(events)
+
+        with tempfile.TemporaryDirectory() as home:
+            store = CaptureStore()
+            monitor = Monitor(store, use_ebpf=False, use_network=False)
+            event = Event.now(pid=2, operation="process.exec",
+                              executable=f"{home}/bin/demo", resource=f"{home}/bin/demo")
+            with patch.dict(os.environ, {"HOME": home}):
+                monitor._write_events([event])
+            self.assertEqual(store.events[0].resource, "~/[redacted]")
+            self.assertEqual(store.events[0].executable, "~/[redacted]")
 
     def test_private_writer_refuses_hardlinks(self):
         with tempfile.TemporaryDirectory() as td:
