@@ -277,6 +277,12 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(tree[0]["pid"], 444)
         self.assertEqual(tree[0]["children"], [])
 
+    def test_ebpf_pointer_path_reads_use_pointer_member_syntax(self):
+        self.assertNotIn("sizeof(e.path)", BPF_SOURCE)
+        self.assertNotIn("sizeof(e.path2)", BPF_SOURCE)
+        self.assertIn("sizeof(e->path)", BPF_SOURCE)
+        self.assertIn("sizeof(e->path2)", BPF_SOURCE)
+
     def test_ebpf_large_record_uses_map_backed_scratch_not_stack_local(self):
         self.assertIn("BPF_PERCPU_ARRAY(scratch, struct entry_t, 1)", BPF_SOURCE)
         self.assertIn("struct entry_t *e = scratch.lookup(&zero)", BPF_SOURCE)

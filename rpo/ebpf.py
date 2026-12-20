@@ -225,109 +225,109 @@ TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
  e->ts = bpf_ktime_get_ns(); e->pid_tgid = key; e->uid = (u32)bpf_get_current_uid_gid(); e->id = id;
  e->arg0 = args->args[0]; e->arg1 = args->args[1]; e->arg2 = args->args[2];
 #ifdef __NR_open
- if (id == __NR_open) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_open) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_creat
- if (id == __NR_creat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_creat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_chdir
- if (id == __NR_chdir) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_chdir) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_chroot
- if (id == __NR_chroot) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_chroot) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_openat
- if (id == __NR_openat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_openat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_openat2
- if (id == __NR_openat2) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_openat2) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_execve
- if (id == __NR_execve) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_execve) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_execveat
- if (id == __NR_execveat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_execveat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_chmod
- if (id == __NR_chmod) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_chmod) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_fchmodat
- if (id == __NR_fchmodat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_fchmodat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_fchmodat2
- if (id == __NR_fchmodat2) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_fchmodat2) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_chown
- if (id == __NR_chown) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_chown) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_fchownat
- if (id == __NR_fchownat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_fchownat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_unlink
- if (id == __NR_unlink) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_unlink) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_unlinkat
- if (id == __NR_unlinkat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_unlinkat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_rename
- if (id == __NR_rename) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[1]); }
+ if (id == __NR_rename) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[1]); }
 #endif
 #ifdef __NR_renameat
- if (id == __NR_renameat) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[3]); }
+ if (id == __NR_renameat) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[3]); }
 #endif
 #ifdef __NR_renameat2
- if (id == __NR_renameat2) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[3]); }
+ if (id == __NR_renameat2) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[3]); }
 #endif
 #ifdef __NR_mkdir
- if (id == __NR_mkdir) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_mkdir) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_mkdirat
- if (id == __NR_mkdirat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_mkdirat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_rmdir
- if (id == __NR_rmdir) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_rmdir) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_link
- if (id == __NR_link) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[1]); }
+ if (id == __NR_link) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[1]); }
 #endif
 #ifdef __NR_linkat
- if (id == __NR_linkat) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[3]); }
+ if (id == __NR_linkat) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[3]); }
 #endif
 #ifdef __NR_symlink
- if (id == __NR_symlink) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_symlink) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_symlinkat
- if (id == __NR_symlinkat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[2]);
+ if (id == __NR_symlinkat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[2]);
 #endif
 #ifdef __NR_truncate
- if (id == __NR_truncate) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_truncate) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_mknod
- if (id == __NR_mknod) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_mknod) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_mknodat
- if (id == __NR_mknodat) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[1]);
+ if (id == __NR_mknodat) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[1]);
 #endif
 #ifdef __NR_setxattr
- if (id == __NR_setxattr) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_setxattr) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_lsetxattr
- if (id == __NR_lsetxattr) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_lsetxattr) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_removexattr
- if (id == __NR_removexattr) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_removexattr) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_lremovexattr
- if (id == __NR_lremovexattr) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_lremovexattr) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_mount
- if (id == __NR_mount) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[1]); }
+ if (id == __NR_mount) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[1]); }
 #endif
 #ifdef __NR_umount2
- if (id == __NR_umount2) bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]);
+ if (id == __NR_umount2) bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]);
 #endif
 #ifdef __NR_pivot_root
- if (id == __NR_pivot_root) { bpf_probe_read_user_str(&e->path, sizeof(e.path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e.path2), (void *)args->args[1]); }
+ if (id == __NR_pivot_root) { bpf_probe_read_user_str(&e->path, sizeof(e->path), (void *)args->args[0]); bpf_probe_read_user_str(&e->path2, sizeof(e->path2), (void *)args->args[1]); }
 #endif
  inflight.update(&key, e); return 0;
 }
