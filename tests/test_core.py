@@ -1,3 +1,4 @@
+import ctypes
 import hashlib
 import io
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 from rpo.analysis import compare_manifest, summarize
 from rpo.cli import _duration, _since, _tracepoint_available, _write_private, main
 from rpo.collector import Monitor
-from rpo.ebpf import BPF_SOURCE, SYSCALLS
+from rpo.ebpf import BPF_SOURCE, SYSCALLS, BCCCollector, _Data
 from rpo.model import Event, redact_resource
 from rpo.policy import generate_policy
 from rpo.procfs import (NetworkObserver, ProcessObserver, decode_proc_address, parse_proc_net,
@@ -228,6 +229,53 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(SYSCALLS["x86_64"][452], "fchmodat2")
         self.assertEqual(SYSCALLS["aarch64"][452], "fchmodat2")
 
+    def test_expanded_syscall_maps_and_perf_struct_layout(self):
+        expected = {
+            "unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat",
+            "rmdir", "link", "linkat", "symlink", "symlinkat", "truncate", "ftruncate",
+            "mknod", "mknodat", "setxattr", "mount", "umount2", "pivot_root", "setns",
+            "unshare", "ptrace", "bpf", "init_module", "finit_module", "delete_module",
+        }
+        self.assertTrue(expected.issubset(set(SYSCALLS["x86_64"].values())))
+        self.assertTrue(expected.intersection(set(SYSCALLS["aarch64"].values())))
+        self.assertIn("char path2[256]", BPF_SOURCE)
+        self.assertIn("if (id == __NR_renameat2)", BPF_SOURCE)
+        self.assertIn("if (id == __NR_mount)", BPF_SOURCE)
+        self.assertEqual(ctypes.sizeof(_Data), 576)
+
+    def test_perf_event_decodes_two_path_rename(self):
+        events = []
+        collector = BCCCollector.__new__(BCCCollector)
+        collector.names = SYSCALLS["x86_64"]
+        collector.callback = lambda batch: events.extend(batch)
+        item = _Data()
+        item.pid_tgid = 123 << 32
+        item.uid = 1000
+        item.ret = 0
+        item.id = 82
+        item.path = b"/var/lib/source"
+        item.path2 = b"/var/lib/destination"
+        collector._on_event(0, ctypes.pointer(item), ctypes.sizeof(_Data))
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].operation, "file.rename")
+        self.assertEqual(events[0].resource, "/var/lib/source")
+        self.assertEqual(events[0].details["secondary_path"], "/var/lib/destination")
+
+    def test_perf_event_mount_uses_target_as_resource(self):
+        events = []
+        collector = BCCCollector.__new__(BCCCollector)
+        collector.names = SYSCALLS["x86_64"]
+        collector.callback = lambda batch: events.extend(batch)
+        item = _Data()
+        item.pid_tgid = 456 << 32
+        item.ret = 0
+        item.id = 165
+        item.path = b"/dev/loop0"
+        item.path2 = b"/mnt/data"
+        collector._on_event(0, ctypes.pointer(item), ctypes.sizeof(_Data))
+        self.assertEqual(events[0].operation, "mount.change")
+        self.assertEqual(events[0].resource, "/mnt/data")
+
     def test_runtime_ebpf_failure_keeps_procfs_running(self):
         class BrokenCollector:
             def run(self):
@@ -293,10 +341,12 @@ class CoreTests(unittest.TestCase):
                           executable=f"{home}/bin/demo", resource=f"{home}/bin/demo"),
                 Event.now(pid=2, operation="capability.change",
                           executable=f"{home}/bin/demo", resource=f"{home}/bin/demo"),
+                Event.now(pid=2, operation="file.rename", executable=f"{home}/bin/demo",
+                          resource=f"{home}/old", details={"secondary_path":f"{home}/new"}),
             ]
             with patch.dict(os.environ, {"HOME": home}):
                 monitor._write_events(events)
-            self.assertEqual(len(store.events), 3)
+            self.assertEqual(len(store.events), 4)
             for stored in store.events:
                 self.assertEqual(stored.resource, "~/[redacted]")
                 self.assertEqual(stored.executable, "~/[redacted]")
