@@ -263,6 +263,20 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(captured[0].operation, "file.open")
                 self.assertEqual(captured[0].details["flags"], expected)
 
+    def test_process_tree_cli_json_output(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        output = io.StringIO()
+        process = SimpleNamespace(pid=444, ppid=1, state="S", uid=1000, euid=1000,
+            gid=1000, egid=1000, cap_eff=0, no_new_privs=False,
+            executable="/usr/bin/demo", executable_sha256="", start_time_ticks=1)
+        with patch("rpo.cli.list_processes", return_value=[process]), patch("sys.stdout", output):
+            code = main(["tree", "444", "--json"])
+        self.assertEqual(code, 0)
+        tree = json.loads(output.getvalue())
+        self.assertEqual(tree[0]["pid"], 444)
+        self.assertEqual(tree[0]["children"], [])
+
     def test_expanded_syscall_maps_and_perf_struct_layout(self):
         expected = {
             "unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat",
